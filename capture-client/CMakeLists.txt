@@ -6,7 +6,10 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+enable_testing()
+
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
+find_package(Threads REQUIRED)
 qt_standard_project_setup()
 
 qt_add_executable(LabBeamCapture WIN32
@@ -45,6 +48,18 @@ else()
     target_compile_options(LabBeamCapture PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-# Stage 1B will add FFmpeg (libavformat/libavcodec/libavutil/libswscale/libswresample).
-# Keep this file free of hard-coded machine paths: Qt Creator supplies Qt's kit,
-# and scripts/build-capture.ps1 supplies the local Qt/MinGW/Ninja paths.
+# Dependency-free tests for the queue/PTS primitives. Run:
+#   ctest --test-dir capture-client/build --output-on-failure
+add_executable(labbeam_core_tests
+    tests/test_core.cpp
+    src/boundedqueue.h
+    src/timelineclock.h
+)
+target_include_directories(labbeam_core_tests PRIVATE src)
+target_link_libraries(labbeam_core_tests PRIVATE Threads::Threads)
+if(MSVC)
+    target_compile_options(labbeam_core_tests PRIVATE /utf-8 /W4)
+else()
+    target_compile_options(labbeam_core_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME core_tests COMMAND labbeam_core_tests)
