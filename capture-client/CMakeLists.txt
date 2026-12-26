@@ -8,7 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 enable_testing()
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Multimedia)
 find_package(Threads REQUIRED)
 qt_standard_project_setup()
 
@@ -96,6 +96,8 @@ qt_add_executable(LabBeamCapture WIN32
     src/framehub.h
     src/boundedqueue.h
     src/timelineclock.h
+    src/audiocapture.h
+    src/audiocapture.cpp
     src/mediapipeline.h
     src/mediapipeline.cpp
     src/headlessrunner.h
@@ -108,6 +110,7 @@ target_include_directories(LabBeamCapture PRIVATE src)
 
 target_link_libraries(LabBeamCapture PRIVATE
     Qt6::Widgets
+    Qt6::Multimedia
     FFmpeg::avformat
     FFmpeg::avcodec
     FFmpeg::avutil
