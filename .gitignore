@@ -19,9 +19,19 @@ CMakeUserPresets.json
 *.user.*
 *.autosave
 
+# Local documentation (kept on disk, not synced)
+/docs/
+/capture-client/README.md
+/deploy/README.md
+/signaling/README.md
+/transcoder-sidecar/README.md
+/web-viewer/README.md
+
 # Logs and temporary files
 *.log
 *.tmp
+/logs/
+**/logs/
 
 # MediaMTX may generate self-signed certs for optional protocols (MoQ)
 /auto.crt
