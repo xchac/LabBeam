@@ -1,6 +1,6 @@
 # LabBeam 架构设计
 
-> 更新：2026-12-27。**当前已实现到阶段 1B（采集 + 本地预览 + H.264 + 有界队列 + 真实 PTS + 本地 FLV 录制 + 打包入口）**。文中带“规划/待阶段 X”的内容是目标设计，不是已交付能力；完成并实测后会逐项改成“已实现”，并同步到 `README.md` 与 `docs/acceptance/`。
+> 更新：2026-12-27。**当前已实现到阶段 1C（采集 + 预览 + H.264/AAC + 有界队列 + 真实 PTS + 本地 FLV + RTMP 推流 + MediaMTX ingest + 现代化可自选界面）**。文中带“规划/待阶段 X”的内容是目标设计，不是已交付能力；完成并实测后会逐项改成“已实现”，并同步到 `README.md` 与 `docs/acceptance/`。
 
 ## 1. 项目定位
 
@@ -16,7 +16,7 @@ LabBeam 是一条“采集端 → 媒体服务器 → 浏览器”的屏幕流�
 ```mermaid
 flowchart LR
   subgraph HOST["宿主机 · 交互式桌面（采集端必须在宿主机运行）"]
-    C["capture-client（自研编排）<br/>C++17 · Qt 6 · GDI 采集线程<br/>已实现：1A 预览 + 1B H.264→本地 FLV<br/>规划：AAC + RTMP 推流"]
+    C["capture-client（自研编排）<br/>C++17 · Qt 6 · GDI 采集线程 · QtMultimedia 麦克风<br/>已实现：1A 预览 + 1B H.264→本地 FLV<br/>1C：AAC + 音视频交错 + RTMP 推流"]
     B["web-viewer（自写 JS 逻辑）<br/>浏览器 WebRTC(WHEP) 优先<br/>hls.js 回退"]
   end
 
@@ -44,13 +44,13 @@ flowchart LR
 
 **图例**：蓝色节点由我编写/编排；橙色节点是集成的 MediaMTX。`capture-client` 内使用 FFmpeg 库，`sidecar` 内启动 FFmpeg CLI，`browser` 内使用浏览器 WebRTC 与 hls.js，`signaling` 内使用 `gorilla/websocket`——这些库属于集成，不冒充自研。
 
-> 当前进度：图中只有 `capture-client` 的 1A/1B 部分是真实可运行的（采集、预览、H.264 编码、有界队列、PTS、本地 FLV）；RTMP 推流、MediaMTX、边车、信令、观看页以及音频均为后续阶段。1B 的自研/集成边界：**编码器用 FFmpeg libx264，FLV 用 libavformat；自研的是采集/队列/PTS/编码-封装线程编排与停机冲刷**。
+> 当前进度：`capture-client` 的 1A/1B/1C 已真实可运行（采集、预览、H.264+AAC、有界队列、PTS、本地 FLV、RTMP 推流）；MediaMTX v1.23.0 已安装并在本机实测 RTMP ingest / RTSP 回读 / API；HLS 与 WHEP 仍属阶段 2，边车、信令、观看页为后续阶段。自研/集成边界：**H.264 用 FFmpeg libx264、AAC 用 FFmpeg 原生编码器、FLV/RTMP 用 libavformat、麦克风采集用 QtMultimedia；自研的是采集/队列/PTS/音视频交错/编码-封装线程编排、停机冲刷、录制与推流交互、指标卡界面及验收工具**。
 
 ## 3. 数据流
 
 ### 3.1 推流与观看主链路（目标）
 
-1. `capture-client` 采集主屏或选定区域，本地预览；阶段 1B **已实现**画面 H.264 编码并封装成本地 FLV（无音频）；阶段 1C 再加入麦克风 AAC 与 RTMP 推送到 MediaMTX 的 `room_<id>`。
+1. `capture-client` 采集主屏或选定区域，本地预览；阶段 1B 已实现 H.264 本地 FLV，阶段 1C **已实现**麦克风 AAC、音视频按 DTS 交错，并可选择写本地 FLV 或通过 RTMP 推到 MediaMTX 的 `room_<id>`（`rtmp://127.0.0.1:1935/room_<id>`）。
 2. MediaMTX 接收 RTMP；原始路径 `room_<id>` 直接提供 HLS（H.264 + AAC），并通过 RTSP 提供给边车读取。
 3. `transcoder-sidecar` 发现 `room_<id>` 就绪后启动 FFmpeg：视频 `-c:v copy` 不重编码，音频 AAC→Opus，再通过 RTSP 发布到派生路径 `webrtc_<id>`。
 4. 观看页优先请求 WHEP：MediaMTX 从 `webrtc_<id>` 输出 WebRTC（H.264 + Opus）给浏览器。
@@ -66,7 +66,7 @@ flowchart LR
   - 派生路径 `webrtc_<id>`：边车从 `room_<id>` 拉 RTSP，视频直通，只把音频转成 Opus，再通过 RTSP 发布；WHEP 只指向派生路径。
 - 这样视频只编码一次（采集端），边车不二次编码视频；证据链清晰。HLS 与 WebRTC 的音频路径也各自明确。
 
-参考：[MediaMTX RTSP clients](https://mediamtx.org/docs/publish/rtsp-clients)、[MediaMTX WebRTC forwarding codec table](https://mediamtx.org/docs/forward/webrtc)、[MediaMTX discussion #1723](https://github.com/bluenviron/mediamtx/discussions/1723)。**此链路尚未在本机验证，阶段 2 第一步先用手工 FFmpeg 命令验证，再写编排。**
+参考：[MediaMTX RTSP clients](https://mediamtx.org/docs/publish/rtsp-clients)、[MediaMTX WebRTC forwarding codec table](https://mediamtx.org/docs/forward/webrtc)、[MediaMTX discussion #1723](https://github.com/bluenviron/mediamtx/discussions/1723)。**此链路尚未在本机验证**：1C 只验证了原始 `room_<id>` 的 RTMP ingest 与 RTSP 回读（H.264+AAC）；AAC→Opus 的边车/派生路径/WHEP 仍未验证，阶段 2 第一步先用手工 FFmpeg 命令验证，再写编排。
 
 ### 3.3 控制流（阶段 3 规划）
 
@@ -78,23 +78,23 @@ flowchart LR
 
 | 组件 | 状态 | 职责 | 不负责 |
 |---|---|---|---|
-| `capture-client` | 1A/1B 已实现；1C（AAC+RTMP）规划 | 屏幕采集、预览、H.264 编码、本地 FLV 录制、PTS 时间轴、线程/队列、录制状态/冲刷；阶段 1C 加 AAC/RTMP；阶段 3 加控制面 WS 客户端 | 不做媒体服务器，不做 WebRTC/HLS |
-| MediaMTX | 阶段 2 集成 | RTMP/RTSP 接入、路径管理、RTSP 转发、WHEP、HLS、可选录制开关 | 不做转码、不做信令/房间/鉴权 |
+| `capture-client` | **1A/1B/1C 已实现** | 屏幕采集、预览、H.264+AAC 编码、音视频按 DTS 交错、本地 FLV、RTMP 推流、PTS 时间轴、有界队列、录制/推流状态与冲刷、指标卡与自选界面；阶段 3 加控制面 WS 客户端 | 不做媒体服务器，不做 WebRTC/HLS |
+| MediaMTX | **1C 已安装 v1.23.0 并验证 RTMP ingest / RTSP 回读 / API**；HLS/WHEP 阶段 2 验收 | RTMP/RTSP 接入、路径管理、RTSP 转发、WHEP、HLS、可选录制开关 | 不做转码、不做信令/房间/鉴权 |
 | `transcoder-sidecar` | 阶段 2 规划 | 轮询 MediaMTX API、发现源路径、拉起/回收 FFmpeg、重试退避、日志 | 不重编码视频，不做媒体分发 |
 | `signaling` | 阶段 3 规划 | 注册、Token、心跳、在线状态、房间/会话、指令、静态观看页托管 | 不转发媒体、不做媒体鉴权、不做持久化业务数据 |
 | `web-viewer` | 阶段 2/3 规划 | WHEP 优先、HLS 回退、房间状态、指令入口 | 不做转码，不自己实现播放器协议栈 |
-| 部署/脚本/文档 | 1A 已提供构建/打包脚本；阶段 4 补 Compose | 可重复构建、启动、验收记录、面试材料 | 不把未验证的 Compose 说成已验证 |
+| 部署/脚本/文档 | 1A/1B 构建/打包脚本；**1C 增加 MediaMTX 配置与启停脚本**；阶段 4 补 Compose | 可重复构建、启动、验收记录、面试材料 | 不把未验证的 Compose 说成已验证 |
 
 ## 5. 端口、路径与命名
 
 | 用途 | 约定 | 状态 |
 |---|---|---|
-| 本地 FLV 录制 | 默认 `AppLocalDataLocation\recordings\labbeam-<timestamp>.flv`（本机 `C:\Users\xcx\AppData\LocalLow\LabBeam\LabBeamCapture\recordings\`），可在界面浏览修改 | **1B 已实现** |
-| RTMP ingest | `rtmp://127.0.0.1:1935/room_<roomId>` | 阶段 1C/2 |
-| RTSP | `rtsp://127.0.0.1:8554/room_<roomId>`、`rtsp://127.0.0.1:8554/webrtc_<roomId>` | 阶段 2 |
-| HLS 回退 | `http://127.0.0.1:8888/room_<roomId>/index.m3u8` | 阶段 2 |
-| WHEP | `http://127.0.0.1:8889/webrtc_<roomId>/whep` | 阶段 2 |
-| MediaMTX API | `http://127.0.0.1:9997/v3/paths/list` | 阶段 2 |
+| 本地 FLV 录制 | 默认 `AppLocalDataLocation\recordings\labbeam-<timestamp>.flv`（本机 `C:\Users\xcx\AppData\LocalLow\LabBeam\LabBeamCapture\recordings\`），可在界面浏览修改 | **1B/1C 已实现**（1C 含 AAC 音轨） |
+| RTMP ingest | `rtmp://127.0.0.1:1935/room_<roomId>` | **1C 已实测**（MediaMTX path ready，H264 + AAC；停推后下线） |
+| RTSP | `rtsp://127.0.0.1:8554/room_<roomId>`、`rtsp://127.0.0.1:8554/webrtc_<roomId>` | 原路径回读 **1C 已实测**（ffprobe 读出 H.264+AAC）；派生路径 `webrtc_<id>` 阶段 2 |
+| HLS 回退 | `http://127.0.0.1:8888/room_<roomId>/index.m3u8` | 配置已启用；阶段 2 验收 |
+| WHEP | `http://127.0.0.1:8889/webrtc_<roomId>/whep` | 配置已启用；阶段 2 验收（依赖边车） |
+| MediaMTX API | `http://127.0.0.1:9997/v3/paths/list` | **1C 已实测**（推流时 ready=true，停推后 items=0） |
 | 信令 + 观看页 | `http://127.0.0.1:8080/` | 阶段 3 |
 | WebRTC 本地 UDP | `8189/udp`（Docker 时需映射） | 阶段 4 |
 | 日志（采集端） | `QStandardPaths::AppLocalDataLocation`；本机实测在 `C:\Users\xcx\AppData\LocalLow\LabBeam\LabBeamCapture\capture.log`，界面右下角会显示实际路径 | 1A 已实现 |
@@ -126,53 +126,60 @@ flowchart LR
 
 原始记录与异常说明：[docs/acceptance/phase-1a.md](acceptance/phase-1a.md)。
 
-### 6.2 线程与有界队列（阶段 1B 视频部分已实现；音频/RTMP 为 1C 规划）
+### 6.2 线程与有界队列（1B 视频 + 1C 音频/RTMP 已实现）
 
 ```mermaid
 flowchart LR
-  GUI["GUI 线程<br/>预览/按钮"] --- SLOT["LatestFrameSlot<br/>单槽最新帧（1A）"]
+  GUI["GUI 线程<br/>预览/按钮/指标卡"] --- SLOT["LatestFrameSlot<br/>单槽最新帧（1A）"]
   CT["采集线程<br/>GDI + 采样时间戳（1B）"] --> SLOT
   CT --> QRAW["视频原始帧队列<br/>有界 8 帧 · 满丢最旧（1B）"]
   QRAW --> VE["视频编码线程<br/>sws_scale → YUV420P + libx264（1B）"]
   VE --> QV["视频包队列<br/>有界 32 包 · 满丢最旧（1B）"]
-  AT["音频线程：QAudioSource → AAC<br/>（1C 规划）"] --> QA["音频包队列 有界 32 包<br/>满：短等后丢最旧（1C 规划）"]
-  QV --> MUX["封装/推流线程<br/>1B：本地 FLV；1C：按 DTS 交错 → RTMP"]
-  QA -.->|1C 规划| MUX
+  AT["音频线程（std::thread）<br/>PCM 累积 → AAC（1C）"] --> QA["音频包队列 有界 32 包<br/>满：等 20 ms 后丢最旧（1C）"]
+  MIC["Qt 音频线程<br/>QAudioSource callback（1C）"] --> PCM["PCM 块队列<br/>有界 64 · 丢最旧（1C）"]
+  PCM --> AT
+  QV --> MUX["封装/推流线程<br/>按较小 DTS 写包（1C）<br/>本地 FLV / RTMP"]
+  QA --> MUX
 ```
 
-**阶段 1B 已实现（视频/本地 FLV）**：
+**视频/本地 FLV（1B 已实现）**：
 
-- **采集**：保留 1A 采集线程；每帧除写入 `LatestFrameSlot` 外，通过线程安全的 `FramePipelineHub` 交给当前录制管线；未录制时 hub 为空，不产生队列开销。`CaptureFrame::capturedAt` 取采样起点。
+- **采集**：保留 1A 采集线程；每帧除写入 `LatestFrameSlot` 外，通过线程安全的 `FramePipelineHub` 交给当前录制/推流管线；未输出时 hub 为空，不产生队列开销。`CaptureFrame::capturedAt` 取采样起点。
 - **视频原始帧队列**：容量 8；满时丢弃最旧帧并计数；生产者 `submitFrame()` 不阻塞。
-- **视频编码线程**：`libswscale` 转 YUV420P 并等比缩放到 1280×720、居中补黑边（1000×700 → 1028×720，左右各 126）；`libx264` 实际参数：Constrained Baseline、preset `veryfast`、tune `zerolatency`、B 帧 0、GOP 2 s（30 fps 时 60）、目标 2500 kbps、`AV_CODEC_FLAG_GLOBAL_HEADER`。每个 `AVFrame` 的 PTS 由 `FrameTimeline` 按采样时刻计算（1 ms 时间基）。
+- **视频编码线程**：`libswscale` 转 YUV420P 并等比缩放到 1280×720、居中补黑边（1000×700 → 1028×720，左右各 126）；`libx264` 实际参数：Constrained Baseline、preset `veryfast`、tune `zerolatency`、B 帧 0、GOP 2 s（30 fps 时 60）、目标 2500 kbps、`AV_CODEC_FLAG_GLOBAL_HEADER`。
 - **视频包队列**：容量 32；满时丢最旧并计数；编码线程把 `AVPacket` 推入，封装线程消费。
-- **1B 封装线程**：独占 `AVFormatContext`，把编码包时间戳换算到 FLV 流时间基后 `av_interleaved_write_frame` 写本地 FLV；包装队列结束后写 trailer、关闭文件。1B **未用** `av_interleaved_write_frame` 做音视频交错（因为无音频），1C 才加入音视频按 DTS 交错。
-- **停机顺序（1B 已实现）**：摘除 hub（停止接收新帧）→ close 原始帧队列 → 编码线程处理剩余帧、flush x264、close 包队列 → 封装线程写剩余包与 FLV trailer → join；停止预览/关闭窗口先执行同一路径再停采集。headless 模式先停采集再关管线。
-- **错误处理（1B 已实现）**：打开文件/写头/`sws_getContext`/send_frame/receive_packet/写包/trailer 失败均记录 FFmpeg 错误文本并置 failed；GUI 每 200 ms 检查并在失败时收尾、弹窗、保留预览；headless 以非零退出码结束。
-- **验证（1B 已完成）**：队列与时间轴单测；三组 headless 实际录制；GUI 停止/录制/停止录制/关闭端到端；ffprobe、包级 PTS/DTS 单调、rawvideo 全量解码。数据见 §6.4 与 `docs/acceptance/phase-1b.md`。
+- **错误处理**：打开输出/写头/`sws_getContext`/send_frame/receive_packet/写包/trailer 失败均记录 FFmpeg 错误文本并置 failed；GUI 每 200 ms 检查并在失败时收尾、展示错误、保留预览；headless 以非零退出码结束。
 
-**阶段 1C 规划（尚未实现，别当作已有能力）**：
+**音频与 RTMP（1C 已实现，2026-12-27 实测）**：
 
-- **音频**：`QtMultimedia` 的 `QAudioSource` 采麦克风；必要时用 `libswresample` 归一到 48 kHz/立体声；FFmpeg 原生 AAC，初始 128 kbps。音频线程同时完成采集与编码，包进入音频队列（容量 32，约 0.68 s）；满时先短暂等待（如 20 ms），仍满则丢最旧包并计数。
-- **封装/推流**：封装线程从视频/音频队列按较小 DTS 取包、交错写 FLV/RTMP；1B 的单视频本地文件封装是它的前置实现。RTMP 连接失败/重试/重连（重开 RTMP、重送 FLV 头/SPS/PPS、退避）在 1C 至少做到明确报错与手动重试，自动重连放阶段 3/4 加固；不能把计划写成已实现。
-- **验证目标**：ffprobe 拉出 H.264+AAC、连续解码无错误、媒体时长与运行时长一致、MediaMTX ingest 路径 ready。
+- **麦克风采集**：QtMultimedia `QAudioSource` 的 callback 模式，系统默认输入，协商 48 kHz / 立体声 / Int16；回调运行在 Qt 音频线程，只做 PCM 拷贝与 **PCM 块队列**（容量 64，满则丢最旧并计数）的入队，不阻塞、不做编码。设备不支持该格式或 `QAudioSource` 启动失败时：记录 `audioError`、**自动降级为仅视频**，不阻断视频录制/推流。1C 没有使用 `libswresample`：格式在采集端协商为 48 kHz/立体声/Int16，AAC 输入直接由 PCM 转 `FLTP`；若要兼容非 48k 设备，这是后续可扩展点。
+- **AAC 编码线程**：专门的 `std::thread` 从 PCM 块队列取数据（不占用 GUI 或 Qt 音频线程），聚合成 1024 样本帧，把 Int16 交织样本转换为 planar float，交给 FFmpeg 原生 AAC（128 kbps、48 kHz、立体声、`AV_CODEC_FLAG_GLOBAL_HEADER`）。音频 `AVFrame::pts`/包 PTS 用累计样本数，流时间基 `1/48000`。结束时补零最后不足一帧、flush 编码器。
+- **音频包队列**：容量 32（约 0.68 s）；编码线程入队用 `pushWaitThenDropOldest`——先等最多 20 ms，仍满则丢最旧包并计数；不由采集回调或 GUI 线程等待。
+- **音频电平**：在每个 PCM 块上计算 int16 峰值的绝对值（0..1）写入 `MediaPipelineStats.audioLevel`，供界面电平表/音频卡使用；本机实测麦克风近乎静音（见下），未伪造波形。
+- **共享 A/V epoch**：先启动 `QAudioSource`，再建立 `epoch`（`QAudioSource::start()` 在本机曾阻塞约 300 ms；若先设 epoch，音频会凭空早于视频约 0.3 s）。视频 PTS = `capturedAt - epoch`（`timestampSince`，1 ms 基）；音频首帧 PTS = 0 样本 + 累计样本数（`1/48000` 基）。音频禁用/失败时，视频回退到 1B 规则：首个采样帧 PTS=0。共享 epoch 是 1C 修复音画起点的关键，实测视频首 PTS≈0.023 s、音频首 PTS=0.0 s。
+- **封装/推流线程**：独占 `AVFormatContext`；在本地 FLV 模式下单视频时 `av_interleaved_write_frame` 写包，1C 双流时先 `peek` 视频/音频包队列，用 `av_compare_ts` 比较 DTS，较小者先写并 `av_packet_rescale_ts` 到各自流时间基；B 帧关闭保证 DTS=PTS。封装目标由 `MediaPipelineConfig.outputUrl` 决定：本地 `.flv` 路径或 `rtmp(s)://` URL（`flv` muxer + libavformat RTMP 协议）。音频/视频流时间基分别为 `1/48000`、`1/1000`，FLV muxer 统一写 1 ms 时间戳。队列都关闭且排空后写 trailer、关闭文件/RTMP、释放。
+- **停机顺序（1C）**：摘 hub（停止接收新帧）→ close 原始帧队列 → 停 `QAudioSource`（停止回调）→ close PCM 块队列 → 音频编码线程排空/flush AAC 并关音频包队列 → 视频编码线程排空/flush x264 并关视频包队列 → mux 线程排空双队列、写 trailer → join 三个线程。停止预览/关闭窗口先执行同一路径再停采集；headless 模式先停采集再关管线。
+- **RTMP 失败/重连边界**：连接/打开失败在 start 阶段返回错误（GUI InfoBar / headless 非零退出）；推流中断写入失败会置 failed 并停管线。**没有实现自动重连、退避、重送 FLV 头/SPS/PPS**，也没有对“MediaMTX 中途重启”做恢复测试；这些是阶段 3/4 的范围。连接拒绝在本机约 5 s 后失败。
+- **已实测（详见 `docs/acceptance/phase-1c.md`）**：本地 10 s 音视频 FLV（302 视频帧/473 AAC 包，1,684,116 B，H.264 Constrained Baseline 1280×720 + AAC LC 48 kHz stereo；视频/音频解码均 exit 0）；RTMP 12 s 推流至 `room_labbeam_test`，MediaMTX path ready、tracks=H264+MPEG-4 Audio，RTSP `ffprobe` 读出 H.264+AAC；停推后 path 下线；`--no-audio` 仅视频路径也通过。麦克风实测：设备 `麦克风 (KZ Acoustics M2)`，48 kHz/2ch/Int16 被支持；录制期间电平很低（10 s 本地 FLV 的 volumedetect：mean≈-75 dB、max≈-40 dB），AAC 包存在但当时的房间/麦克风输入近乎静音，**听感音画同步仍需你做有效人声测试**。
 
-### 6.3 PTS 与时间戳（阶段 1B 视频已实现；音频为 1C 规划）
+### 6.3 PTS 与时间戳（1B 视频 + 1C 音频已实现）
 
-- 采集端用 `steady_clock` 记录每帧 `capturedAt`。**1B 实现时改为在采样起点（`frameStart`）取值**；1A 曾取像素拷贝完成时刻。抓屏耗时仍按完成时刻统计，不再叠加进 PTS。`FrameTimeline` 把 `capturedAt - 首帧 sampledAt` 换算为毫秒，首帧 PTS=0，重复/回退钳制为上一帧 +1 ms 并计数（本机 1B 全部为 0）。
-- **已实现**视频流 `time_base = 1/1000`，编码器 PTS 直接使用 `FrameTimeline` 的毫秒值；FLV 流时间基 1/1000，封装线程按流时间基做 `av_packet_rescale_ts`；关闭 B 帧，DTS=PTS。
-- **1C 规划**：音频 PTS = 首帧起始偏移 + 累计采样数 / 采样率；音频流 `time_base = 1/sample_rate`；封装线程按较小 DTS 取包，FLV muxer 负责时间基换算。音频与视频必须共享同一起始 epoch，这部分尚未实现、未验证。
-- 为什么不按“帧序号 / 帧率”：采集会因调度或负载丢帧；用真实时间戳时，FLV 时间轴保留这些缺口，音画不会因编码变慢而整体漂移。1A 的“跳过节拍不补发”就是为这个时间轴服务。
-- **1B 实测**（详见验收）：30 fps 区域 PTS 间隔最小/平均/最大 10.0/33.4/62.0 ms；全屏 26.0/37.3/59.0 ms；60 fps 区域 5.0/18.5/35.0 ms。包级 PTS/DTS 单调不减，首帧 0，时长与运行时长一致。因为使用真实采样时间，输出为 VFR；`ffprobe` 的 `r_frame_rate`/`avg_frame_rate` 是估值，不是目标帧率承诺。
-- **验收注意**：对 VFR 文件执行 `ffmpeg -i file -f null -`，null muxer 可能打印重复 DTS 提示；纯解码验证用 `-f rawvideo -pix_fmt yuv420p -y NUL` 或 `-f framecrc -`，已通过。1C 再验证音频 PTS 与音画时长/漂移，不预设未测阈值。
+- 采集端用 `steady_clock` 记录每帧 `capturedAt`。**1B 起在采样起点（`frameStart`）取值**；1A 曾取像素拷贝完成时刻。抓屏耗时仍按完成时刻统计，不再叠加进 PTS。
+- **视频**：1B 视频禁用音频时，`FrameTimeline` 以首帧采样为 0；1C 音频启用时使用管线共享 `epoch`（在麦克风启动成功后建立），首帧视频 PTS 可为小的正偏移（实测 0.023 s）。`FrameTimeline` 对重复/回退时间戳钳制为上一帧 +1 ms 并计数；视频流 `time_base=1/1000`，编码器 PTS 直接使用毫秒值；FLV 流时间基 1/1000。
+- **音频（1C 已实现）**：音频流 `time_base = 1/48000`；AAC 帧 PTS = 已编码样本数（首帧 0，实测 21–22 ms 间隔），同一起始 epoch 下的视频/音频包在 mux 线程按较小 DTS 写入，FLV muxer 换算为 1 ms 时间戳。1C 实测本地 10 s 文件：视频首 PTS 0.023 s、末 PTS 10.063 s；音频首 PTS 0.0 s、末 PTS 10.069 s；文件时长 10.090 s；PTS/DTS 单调不减，时间轴钳制 0。
+- 为什么不按“帧序号 / 帧率”：采集会因调度或负载丢帧；用真实时间戳时时间轴保留缺口，音画不会因编码变慢而整体漂移。1A 的“跳过节拍不补发”就是为这个时间轴服务。
+- **1B 实测**（音频关闭时）：30 fps 区域 PTS 间隔最小/平均/最大 10.0/33.4/62.0 ms；全屏 26.0/37.3/59.0 ms；60 fps 区域 5.0/18.5/35.0 ms；首帧 PTS=0。因为使用真实采样时间，输出为 VFR；`ffprobe` 的 `r_frame_rate`/`avg_frame_rate` 是估值，不是目标帧率承诺。
+- **验收注意**：对 VFR 文件执行 `ffmpeg -i file -f null -`，null muxer 可能打印重复 DTS 提示；纯解码验证用 `-f rawvideo -pix_fmt yuv420p -y NUL`（视频）与 `-f s16le -ac 2 -ar 48000 -y NUL`（音频），已通过。AAC 存在编码器 priming/帧边界，音画时长在几十毫秒内的差异需结合播放器行为看；1C 没有静音环境之外的同步数据，别把本机 PTS 差值当成“端到端 lip-sync 验收”。
 
 ### 6.4 阶段 1B 已实现与实测（2026-12-27）
+
+> 以下为 1B 时点记录；1C 已把管线扩展为音视频并通过 RTMP 推流（见 §6.5），类名 `VideoPipeline` 已改为 `MediaPipeline`。
 
 **实现清单**：
 
 - FFmpeg 7.1.1 共享开发包链接（avformat/avcodec/avutil/swscale）+ 运行时 DLL 随 exe/包分发；CMake 自动发现 + 干净 PATH 回退验证。
 - `BoundedQueue<T>`（drop-oldest、close 后耗尽、阻塞 pop、计数）与 `FrameTimeline`（真实间隔/钳制）纯 C++ 单测。
-- `VideoPipeline`：采集→原始帧队列→sws_scale/x264→包队列→FLV；独立编码/封装线程；停止时冲刷编码器并写 trailer；FFmpeg 错误文本、队列丢帧/写出统计。
+- `VideoPipeline`（1C 已更名/扩展为 `MediaPipeline`）：采集→原始帧队列→sws_scale/x264→包队列→FLV；独立编码/封装线程；停止时冲刷编码器并写 trailer；FFmpeg 错误文本、队列丢帧/写出统计。
 - 录屏 UI：输出路径（默认应用数据目录）、浏览、开始/停止录制、状态、自动启动预览、停止预览/关闭窗口先收尾；失败弹窗。
 - headless 后台验收入口（无窗口、不抢焦点）；`--no-activate` GUI 非激活模式。
 - 打包 0.2.0-stage1b（含 FFmpeg 运行时）与 CTest。
@@ -196,15 +203,51 @@ flowchart LR
 - 全屏与 60 fps 目标未达到；120 fps 未在编码路径验证；音频/RTMP 未做。
 - 默认输出路径选择应用数据目录，因为本机代理启动进程向 Videos/Downloads/Temp 写入被拒；普通用户启动权限可能不同，可浏览选择。
 - 录制中关闭/失败时 trailer 为尽力而为；失败有明确日志，但未做磁盘满注入测试。
-- 真实鼠标手测（录制按钮、默认路径、浏览选目录、录制中停止预览/关窗口、Qt Creator 1B 运行）待你完成，见 [phase-1b.md](acceptance/phase-1b.md) §8。
+- 真实鼠标手测（录制按钮、默认路径、浏览选目录、录制中停止预览/关窗口、Qt Creator 1B 运行）当时留给你完成，见 [phase-1b.md](acceptance/phase-1b.md) §8；1C 手测清单见 phase-1c。
 
-## 7. MediaMTX 集成（阶段 2）
+### 6.5 阶段 1C 已实现与实测（2026-12-27，后端）
 
-- 版本：`v1.23.0`（阶段 2 引入，当前未安装）。
-- 职责：RTMP/RTSP 接入、路径管理、RTSP 读取、WHEP、HLS、API、可选录制开关。**不是自研。**
-- 规划配置：RTMP 1935、RTSP 8554、HLS 8888、WebRTC/WHEP 8889、API 9997；`paths.all_others` 或受限正则路径；HLS/WebRTC 的 CORS 按观看页同源/跨源实测结果调整；Docker 下配置 WebRTC 的 ICE/UDP 可达性。
-- 录制：只使用 MediaMTX 自带配置开关（P2），不做自研录制/回放 UI。
-- 阶段 2 先验证“原路径 WHEP 是否只有视频/是否失败”，再验证 `webrtc_<id>` 的 H.264+Opus。
+**实现清单**：
+
+- `AudioCapture`：QtMultimedia `QAudioSource` callback 模式，默认输入，48 kHz/立体声/Int16；不支持/失败时 `audioError` + 视频继续。
+- 音频编码线程：PCM 块队列（64，丢最旧）→ AAC（FFmpeg 原生，128 kbps）→ 音频包队列（32，等 20 ms 后丢最旧）；`audioLevel` 峰值统计。
+- `MediaPipeline`：音频/视频共享 epoch；mux 线程 `peek` + `av_compare_ts` 选较小 DTS；本地 FLV 与 RTMP 双目标（`outputUrl` + `isRtmpOutputUrl`）。
+- headless：`--rtmp <room|url>`、音频默认开、`--no-audio`；RTMP 成功不依赖本地文件大小，退出码/日志带 `mode=rtmp`；本地模式验证文件大小。
+- 媒体工具：MediaMTX v1.23.0 安装到 `.tools/`；最小配置 `deploy/mediamtx/mediamtx.yml`；启动/停止脚本 `scripts/run-mediamtx.ps1`。
+- 版本：CMake 工程/应用版本在 1C 打包时升级为 `0.3.0`（旧 1B 包仍保留）。
+
+**后端实测数据（Release，非承诺）**：
+
+| 场景 | 结果 |
+|---|---|
+| 本地音视频 FLV：区域 1000×700，30 fps，10 s，音频默认开 | 视频 302 帧 / 音频 473 包 / 总写出 775 包；raw/packet/pcm 丢帧 0；文件 1,684,116 B，时长 10.090 s；视频首 PTS 0.023 s、末 10.063 s；音频首 PTS 0.0 s、末 10.069 s；PTS/DTS 单调、钳制 0；H.264 Constrained Baseline 1280×720 + AAC LC 48 kHz stereo；视频 rawvideo 解码、音频 s16le 解码均 exit 0 |
+| RTMP：`--headless --rtmp labbeam_test`，1000×700，30 fps，12 s | 客户端 exit 0；361 视频帧、566 音频包、总写出 927 包，丢帧 0；推流中 MediaMTX API：`room_labbeam_test` ready=true、tracks=`H264,MPEG-4 Audio`；RTSP `ffprobe` 读出 H.264 Constrained Baseline 1280×720 + AAC LC 48 kHz stereo；停止后 path 下线、API items=0 |
+| RTMP 短测：`labbeam_test2`，640×480，30 fps，6 s（更新配置后） | exit 0；182 帧、286 音频包、总写出 468 包，丢帧 0；API ready=true；RTSP 读出 h264 + aac 48 kHz stereo；MediaMTX 日志 `is publishing to path`、`closed: stream unpublished` |
+| 仅视频：`--no-audio` 本地 4 s，640×480，30 fps | exit 0；121 帧/121 包；FLV 271,648 B、时长 4.008 s；只有 H.264 视频轨 |
+| RTMP 连接拒绝（错误端口 19399） | 约 5 s 后 start 失败、headless exit 1；错误信息明确提示检查 MediaMTX；**无自动重连** |
+| 工具安装 | MediaMTX v1.23.0（zip SHA-256 与官方 checksums 匹配）、Go 1.27.5（zip SHA-256 与 go.dev 官方 JSON 匹配）安装到 `.tools/` |
+| 麦克风 | 默认输入 `麦克风 (KZ Acoustics M2)`，preferred 48k/2ch/Float，48k/2ch/Int16 支持；2.5 s 探针收到 248 次回调 / 238,080 样本；录制电平很低（volumedetect mean≈-75 dB、max≈-40.3 dB），AAC 轨存在但环境/输入近乎静音 |
+
+**1C 未做/边界**：
+
+- 无自动重连/退避、无中途服务端重启恢复、无抖动缓冲/延迟测量；RTMP 连接拒绝在 start 阶段报错。
+- 音频固定 48 kHz/立体声/Int16；不支持非 48k 设备时的自动重采样（会降级为仅视频并给出 `audioError`）。
+- 音频/视频队列实测未满、未出现丢帧；满队列策略由单测覆盖，未做人为拥塞注入。
+- 听感唇音同步未有效验证（测试时麦克风近乎静音）；结构上 PTS 已对齐，需用户用可听人声复测。
+- HLS/WHEP 观看链路、边车、信令仍为后续阶段；1C 的 MediaMTX 验证范围仅 RTMP ingest、RTSP 回读、API。
+
+### 6.6 界面重设计（1C）
+
+1C 同时把 Qt Widgets 界面重做为现代控制台：顶部概览指标带（火花线卡片）+ 左预览舞台 / 右控制栏、可自选指标卡（默认 4 张，最多 8 张，QSettings 持久化）、麦克风开关/状态/电平、输出目标（本地 FLV / RTMP）与错误 InfoBar。默认卡片为实测帧率、输出码率、抓屏耗时、丢帧；其他指标（音频电平、已编码帧数、抓取帧数、抓屏失败、分辨率、目标帧率、输出时长等）可按需显示。视觉 token、控件和指标采样逻辑集中在 `capture-client/src/ui/`；实测与预览图见 `docs/acceptance/phase-1c.md`。
+
+## 7. MediaMTX 集成（1C 已接入；阶段 2 扩展）
+
+- 版本：**v1.23.0**（已安装到 `.tools/mediamtx-v1.23.0`）；本地配置：[`deploy/mediamtx/mediamtx.yml`](../deploy/mediamtx/mediamtx.yml)；启停脚本：[`scripts/run-mediamtx.ps1`](../scripts/run-mediamtx.ps1)。**不是自研。**
+- 职责：RTMP/RTSP 接入、路径管理、RTSP 读取、WHEP、HLS、API、可选录制开关。
+- **1C 已实测**：RTMP ingest `room_<id>`、RTSP 回读、API `/v3/paths/list`、推流上线/下线状态；配置中 HLS:8888、WebRTC:8889 已启用但**未作为 1C 验收证据**。HLS/WHEP、边车、录制与 CORS/ICE 细节在阶段 2 验收。
+- 1C 配置的本地演示边界：匿名可 publish/read/playback；API 仅 localhost；无生产鉴权；Token 属阶段 3 控制面且媒体 URL 不带 Token。
+- 阶段 2 先验证“原路径 WHEP 是否只有视频/是否失败”，再验证 `webrtc_<id>` 的 H.264+Opus；然后扩展 CORS/ICE/录制等配置。
+- 录制：只使用 MediaMTX 自带配置开关（阶段 2），不做自研录制/回放 UI。
 
 ## 8. 转码边车设计（阶段 2 规划）
 
@@ -277,19 +320,19 @@ ffmpeg -nostdin -hide_banner -loglevel warning \
 | MediaMTX 不可用 | RTMP 连接/写入失败，明确报错 | 控制面仍可运行 | — | 轮询失败重试 | WHEP/HLS 失败，提示离线 |
 | Token 过期/信令重启 | WS 鉴权失败，重新注册/登录式重连（阶段 3/4） | 拒绝并关闭 | 不影响已建立媒体流 | 不受影响 | 重新获取 Token/加入失败提示 |
 
-上表是**目标行为**；阶段 1A 验证了“本地预览 + 正常关闭”，阶段 1B 只验证了“本地 FLV 录制的停止/关闭冲刷、错误上报”，没有 RTMP/网络/信令/边车场景。表中其余行为在对应阶段实现并测试，测试记录写入 `docs/acceptance/`；不能把目标行为当成 1B 已验证。
+上表是**目标行为**；阶段 1A 验证了“本地预览 + 正常关闭”，1B 验证了“本地 FLV 录制停止/关闭冲刷、错误上报”，1C 进一步验证了“本地音视频 FLV、RTMP 推流上线、停推后 MediaMTX 下线、连接拒绝时明确报错”。1C **没有**验证：推流中途 MediaMTX 崩溃/重启、半开连接、自动重连、边车/信令/观看页联动——这些仍按目标行为在阶段 2–4 实现并测试。测试记录写入 `docs/acceptance/`；不能把目标行为当成 1C 已验证。
 
 ## 13. 自研 / 集成边界
 
 | 自研（我写的） | 集成（第三方/系统） |
 |---|---|
-| 采集线程调度、全屏/区域选择、预览最新帧槽、采样时间戳、有界队列与丢帧策略、PTS 时间轴、编码/封装线程编排与停机冲刷（1B 已实现）；1C 的音频队列与 RTMP 推流编排；最小 WS 客户端 | Qt 6 Widgets/Multimedia、FFmpeg 库（libavformat/libavcodec/libavutil/libswscale，**libx264 编码器、FLV 封装器**）、FFmpeg 原生 AAC 编码器（1C）、Windows GDI/Win32 API |
+| 采集线程调度、全屏/区域选择、预览最新帧槽、采样时间戳、有界队列与丢帧策略、PTS 时间轴、音视频编码/封装线程编排与停机冲刷、按 DTS 交错、RTMP/本地双输出、录制与推流状态机、指标卡自选与持久化（1C 已实现）；最小 WS 客户端 | Qt 6 Widgets/Multimedia、FFmpeg 库（libavformat/libavcodec/libavutil/libswscale，**libx264 编码器、AAC 编码器、FLV 封装器、RTMP 协议**）、Windows GDI/Win32 API |
 | Go 信令、Token 生命周期、心跳超时、房间/会话状态机、指令闭环、静态页托管 | Go 标准库、`gorilla/websocket` |
 | Go 边车：状态发现、FFmpeg 进程生命周期、重试退避、路径映射、日志 | FFmpeg CLI、libopus、MediaMTX RTSP/API |
 | 观看页 JS：WHEP 建连、HLS 回退、状态展示 | 浏览器 WebRTC 栈、hls.js |
 | 配置、CMake、构建/打包/验收脚本、架构/面试/验收文档 | MediaMTX：RTMP/RTSP 接入、WHEP、HLS、录制开关 |
 
-**一句话**：MediaMTX 是媒体服务器，不是自研；1B 的 H.264 编码/FLV 封装来自集成的 FFmpeg 库，自研的是采集、队列、PTS、线程/停机编排与录制交互；转码只发生在自研边车编排的 FFmpeg 进程里，视频不重编码；Token 只保护控制面。
+**一句话**：MediaMTX 是媒体服务器，不是自研；H.264/AAC 编码与 FLV/RTMP 封装传输来自集成的 FFmpeg 库，自研的是采集、队列、PTS、音视频交错、线程/停机编排、录制/推流交互、指标界面和验收工具；转码只发生在自研边车编排的 FFmpeg 进程里，视频不重编码；Token 只保护控制面。
 
 ## 14. 关键决策记录
 
@@ -298,8 +341,15 @@ ffmpeg -nostdin -hide_banner -loglevel warning \
 | 采集实现 | Win32 GDI `BitBlt` 独立线程（Qt 只做 UI/预览） | 满足“独立采集线程”，不把采集原语交给 FFmpeg；代价是 Windows 专用。已由用户确认“按推荐来”。 |
 | 帧率控制 | `steady_clock` 节拍 + 超时不补发；界面固定 30/60/120 三档 | 时间轴真实；仅预览：全屏 27.29 fps、区域 1000×700 30 fps→29.99、60→58.08、120→89.67；1B 加编码/本地录制：区域 30 fps→29.98，全屏 30→26.77，60 fps 目标→53.89（均未达全屏/60 目标）；界面/日志显示真实值。 |
 | 视频编码集成 | FFmpeg 库 `libx264` + `libavformat` FLV；自研编排队列/PTS/线程/停机 | 不自研编码器；实际参数：Constrained Baseline、veryfast、zerolatency、B 帧 0、GOP 2 s、2500 kbps 目标、1280×720、黑边填充；实测可完整解码。 |
-| 本地录制输出 | 先做 FLV 视频轨（1B），1C 再加 AAC + RTMP | 可离线验证编码/PTS/队列/冲刷与入口；不把“本地可播”说成 RTMP/MediaMTX 已通。 |
-| 输出路径 | 默认应用数据目录；可浏览修改 | 本机代理进程向 Videos/Downloads/Temp 写入 Permission denied，应用数据目录/项目目录可写；代价是路径较隐蔽，界面显示路径并支持浏览。 |
+| 本地录制输出 | 1B 先做 FLV 视频轨；1C 加 AAC 与本地/RTMP 互斥输出 | 可离线验证编码/PTS/队列/冲刷与入口；1C 再验证 RTMP/MediaMTX ingest；不把“本地可播”说成 RTMP/MediaMTX 已通。 |
+| 音频采集/编码 | QtMultimedia `QAudioSource` callback 模式，48 kHz/立体声/Int16 → FFmpeg 原生 AAC 128 kbps | 不自研音频采集/编码器；设备格式不满足或启动失败自动降级为仅视频并报 `audioError`。代价：暂不支持非 48k 设备的自动重采样、未做热插拔/中途设备切换。 |
+| 音频队列策略 | PCM 块 64（丢最旧）；AAC 包 32（先等 20 ms，仍满丢最旧） | 音频回调绝不阻塞；短等可吸收瞬时 mux 抖动；仍满时丢最旧并计数，丢包会有可闻缺口，须在日志/指标中暴露。 |
+| A/V epoch | 先启动麦克风，再建立共享 epoch；音频首帧 PTS=0，视频 PTS=capturedAt-epoch | 本机 `QAudioSource::start()` 阻塞约 300 ms；若先设 epoch，视频会晚 0.3 s（结构上错位）。修复后实测视频首 PTS 0.023 s、音频 0.0 s。音频禁用时保持 1B 首帧 0。 |
+| 输出目标 | 本地 FLV 与 RTMP 互斥二选一（UI 分段 + `outputUrl` 前缀） | 简单清晰；不支持同一会话同时落盘和推流。未来若需要可加双目标，当前不做。 |
+| RTMP 失败处理 | 连接/打开失败在 start 报错并退出/InfoBar；写入失败置 failed 并停管线；不自动重连 | 1C 范围明确；实测错误端口约 5 s 报错；中途断流/自动重连/退避/重送序列头留到阶段 3/4。 |
+| MediaMTX 本机配置 | 最小 `deploy/mediamtx/mediamtx.yml` + `.tools/mediamtx-v1.23.0` + 启停脚本；API 仅 localhost；匿名 publish/read | 本地演示可快速复现；非生产鉴权。HLS/WHEP 配置已开但阶段 2 验收；不启用 SRT/MoQ，避免额外端口/证书。 |
+| 界面重设计 | 顶部火花线指标带 + 左预览舞台 / 右控制栏；默认 4 卡、最多 8 卡，自选并 QSettings 持久化；错误用内联 InfoBar；音频/输出目标同屏 | 指标优先、默认简洁、可自选；不引入 QML/Web/第三方 UI 库。代价：自绘控件较多、可访问性与高 DPI 需逐项验证；QMessageBox 改 InfoBar 后错误不再模态。 |
+| 提交粒度 | 1B 事后拆为 6 个原子提交（core 测试 / pipeline / UI / headless / package / docs）；1C 音频、RTMP、UI 继续按功能拆分 | 回应“不要一次性提交全部功能”；每个新提交尽量可独立理解/构建。 |
 | FFmpeg 运行时 | exe 同目录放完整 FFmpeg DLL，优先于 Qt 自带 avcodec | Qt 6.11 自带 avcodec-61.dll 无 libx264；不解决会启动即失败；构建/打包均显式复制。 |
 | AAC→Opus 方案 | 边车 RTSP 拉原路径 → 视频 copy + 音频转 Opus → RTSP 发派生路径 | 文档支持、FFmpeg 7.1.1 即可；不依赖 WHIP/FFmpeg 8；未经实测前标注待验证。 |
 | HLS 回退 | 观看页回退到原路径 `room_<id>` | HLS 保留 AAC 音频；代价是延迟高于 WHEP，需实测。 |
@@ -313,11 +363,14 @@ ffmpeg -nostdin -hide_banner -loglevel warning \
 
 ## 15. 当前状态与后续
 
-- **已实现并实测**：阶段 1A（GDI 采集线程、全屏/区域采集、帧率目标、最新帧预览、区域遮罩代码、日志、独立打包、Qt Creator CMake 工程、构建/打包脚本）；阶段 1B（FFmpeg 库链接、H.264 编码、有界原始帧/包队列、真实时间轴 PTS、本地 FLV 录制、GUI 录制入口、headless 验收入口、队列/PTS 单测、0.2.0-stage1b 打包；待用户手测）。
-- **下一步**：阶段 1C（麦克风采集 + AAC + 音视频队列/DTS 交错 + RTMP 推流 + 安装 Go/MediaMTX 做 ingest 验收）。
-- **明确未实现**：音频采集/编码、RTMP 推流、MediaMTX 配置与运行、边车、信令、WHEP/HLS 观看页、Compose、延迟测量、自动重连。不得在 README/面试稿里当成已完成能力。1B 的“本地 FLV 可播放”不等于 RTMP/MediaMTX 已通。
-- 验收记录：[phase-0](acceptance/phase-0.md)、[phase-1a](acceptance/phase-1a.md)、[phase-1b](acceptance/phase-1b.md)。
-- 面试材料：[interview.md](interview.md)（阶段 1B 已更新）。
+- **已实现并实测**：
+  - 阶段 1A：GDI 采集线程、全屏/区域采集、帧率目标、最新帧预览、区域遮罩、日志、独立打包、Qt Creator CMake 工程。
+  - 阶段 1B：FFmpeg 库链接、H.264 编码、有界原始帧/包队列、真实时间轴 PTS、本地 FLV 录制、headless 验收、队列/PTS 单测。已验证音频关闭路径与 0.2.0-stage1b 包。
+  - 阶段 1C（后端实测 + 界面实现）：QtMultimedia 麦克风采集、FFmpeg AAC、音视频队列/DTS 交错、共享 epoch、本地音视频 FLV、RTMP 推流、MediaMTX v1.23.0 ingest/RTSP/API 实测、`--rtmp`/`--no-audio`、错误路径；界面重做为现代指标带/预览/控制栏，支持自选指标卡、音视频状态、输出目标与 InfoBar（详见 [phase-1c](acceptance/phase-1c.md)）。
+- **下一步**：阶段 2（MediaMTX 原路径 HLS/WHEP 验证、边车 AAC→Opus、RTSP 派生路径、观看页、延迟测量）。Go 1.27.5 已安装到 `.tools/go` 备用。
+- **明确未实现**：自动重连/退避、推流中途恢复、边车、信令、观看页、HLS/WHEP 验收、Docker Compose、端到端延迟测量。不得在 README/面试稿里当成已完成能力。1C 的“RTMP ingest 成功”不等于观看端已通。
+- 验收记录：[phase-0](acceptance/phase-0.md)、[phase-1a](acceptance/phase-1a.md)、[phase-1b](acceptance/phase-1b.md)、[phase-1c](acceptance/phase-1c.md)。
+- 面试材料：[interview.md](interview.md)（阶段 1C 已更新）。
 
 ## 16. 关联文档
 

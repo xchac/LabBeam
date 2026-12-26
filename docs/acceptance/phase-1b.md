@@ -5,6 +5,8 @@
 验收方式：Release 构建 + headless 无窗口录制 + 不抢前台焦点的 GUI 端到端自测 + 单元测试 + ffprobe/ffmpeg 解码校验  
 原始 FLV 与录制中界面截图包含你的桌面内容，验收后已删除；本文只保留数值、命令与日志摘录。
 
+> 后续说明（1C）：本记录中的 `VideoPipeline` 已在 1C 更名为 `MediaPipeline`，并扩展为 H.264+AAC、本地 FLV 与 RTMP 双输出；界面也已在 1C 重做。本文件保留 1B 时点的名字、界面与数据，作为历史验收记录；1C 验收见 [phase-1c.md](phase-1c.md)。
+
 ## 1. 本阶段目标与完成范围
 
 | 目标 | 结果 |
