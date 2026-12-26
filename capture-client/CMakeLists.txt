@@ -81,6 +81,14 @@ foreach(_ffmpeg_component avformat avcodec avutil swscale)
         INTERFACE_INCLUDE_DIRECTORIES "${FFMPEG_INCLUDE_DIR}")
 endforeach()
 
+# UI components (theme, sparkline cards, picker, etc.) live under src/ui/ so
+# the UI layer can evolve without touching the capture/encode pipeline files.
+# Headers are included too so AUTOMOC picks up Q_OBJECT classes.
+file(GLOB LABBEAM_UI_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/*.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/*.h")
+list(SORT LABBEAM_UI_SOURCES)
+
 qt_add_executable(LabBeamCapture WIN32
     src/main.cpp
     src/mainwindow.h
@@ -104,9 +112,10 @@ qt_add_executable(LabBeamCapture WIN32
     src/headlessrunner.cpp
     src/logging.h
     src/logging.cpp
+    ${LABBEAM_UI_SOURCES}
 )
 
-target_include_directories(LabBeamCapture PRIVATE src)
+target_include_directories(LabBeamCapture PRIVATE src src/ui)
 
 target_link_libraries(LabBeamCapture PRIVATE
     Qt6::Widgets
