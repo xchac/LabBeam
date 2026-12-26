@@ -8,13 +8,18 @@
 #include "regionselector.h"
 #include "screencapturer.h"
 
-#include "ui/cardpicker.h"
+#include "ui/aboutpage.h"
+#include "ui/apptabbar.h"
+#include "ui/capturepage.h"
 #include "ui/elidedlabel.h"
 #include "ui/fluentcombobox.h"
 #include "ui/icons.h"
 #include "ui/infobar.h"
 #include "ui/levelmeter.h"
+#include "ui/logspage.h"
 #include "ui/metriccard.h"
+#include "ui/outputspage.h"
+#include "ui/performancepage.h"
 #include "ui/statuspill.h"
 #include "ui/theme.h"
 #include "ui/toggleswitch.h"
@@ -196,9 +201,6 @@ MainWindow::MainWindow(const StartOptions& options, QWidget* parent)
 
 MainWindow::~MainWindow()
 {
-    if (cardPicker_) {
-        cardPicker_->hide();
-    }
     if (pipelineHub_) {
         pipelineHub_->setPipeline(nullptr);
     }
@@ -224,40 +226,93 @@ void MainWindow::buildUi()
     central->setObjectName(QStringLiteral("centralWidget"));
 
     auto* root = new QVBoxLayout(central);
-    root->setContentsMargins(24, 12, 24, 14);
-    root->setSpacing(14);
+    root->setContentsMargins(20, 10, 20, 6);
+    root->setSpacing(0);
 
     topBar_ = buildTopBar(central);
     root->addWidget(topBar_);
+    root->addSpacing(2);
+
+    tabBar_ = new ui::AppTabBar({QStringLiteral("采集"), QStringLiteral("性能"), QStringLiteral("输出"), QStringLiteral("日志"), QStringLiteral("关于")}, central);
+    root->addWidget(tabBar_);
+    root->addSpacing(8);
 
     infoBar_ = new ui::InfoBar(central);
     root->addWidget(infoBar_);
 
-    metricsBand_ = new QWidget(central);
-    metricsBand_->setObjectName(QStringLiteral("metricsBand"));
-    metricRowsLayout_ = new QVBoxLayout(metricsBand_);
-    metricRowsLayout_->setContentsMargins(0, 0, 0, 0);
-    metricRowsLayout_->setSpacing(12);
-    root->addWidget(metricsBand_);
+    pages_ = new QStackedWidget(central);
+    pages_->setObjectName(QStringLiteral("pages"));
+    pages_->setStyleSheet(QStringLiteral("QStackedWidget#pages { background: transparent; border: none; }"));
 
-    auto* body = new QHBoxLayout();
-    body->setContentsMargins(0, 0, 0, 0);
-    body->setSpacing(16);
-    body->addWidget(buildPreviewCard(central), 1);
-    body->addWidget(buildRail(central), 0);
-    root->addLayout(body, 1);
+    // 采集页：指标带 + 预览舞台 + 右栏。控件仍由 MainWindow 持有并驱动，
+    // CapturePage 只负责页面级布局。
+    capturePage_ = new ui::CapturePage(pages_);
+    metricsBand_ = new QWidget(capturePage_);
+    metricsBand_->setObjectName(QStringLiteral("metricsBand"));
+    // 采集页固定 4 张核心指标卡，顺序由 coreCardIds()（目录顺序）决定：
+    // 实测帧率、输出码率、抓屏耗时、丢帧；不提供自定义/隐藏入口。
+    auto* bandLayout = new QHBoxLayout(metricsBand_);
+    bandLayout->setContentsMargins(0, 0, 0, 0);
+    bandLayout->setSpacing(12);
+    for (const QString& cardId : ui::coreCardIds()) {
+        auto* card = new ui::MetricCard(cardId, metricsBand_);
+        metricCards_.insert(cardId, card);
+        bandLayout->addWidget(card, 1);
+    }
+    capturePage_->setMetricsBand(metricsBand_);
+    capturePage_->setWorkspace(buildPreviewCard(capturePage_), buildRail(capturePage_));
+    pages_->addWidget(capturePage_);
+
+    performancePage_ = new ui::PerformancePage(pages_);
+    pages_->addWidget(performancePage_);
+    outputsPage_ = new ui::OutputsPage(pages_);
+    pages_->addWidget(outputsPage_);
+    logsPage_ = new ui::LogsPage(pages_);
+    pages_->addWidget(logsPage_);
+    aboutPage_ = new ui::AboutPage(pages_);
+    pages_->addWidget(aboutPage_);
+    root->addWidget(pages_, 1);
 
     setCentralWidget(central);
 
-    // 页脚：瞬态状态消息仍放在 QStatusBar 中；日志路径是一个可省略、
-    // 可选中、tooltip 显示完整路径的标签。
+    // 页脚：瞬态状态消息仍放在 QStatusBar 左侧；右侧为版本、目标帧率、
+    // 输出规格、采样节拍与日志路径（可省略、可选中、tooltip 完整路径）。
     statusBar()->setSizeGripEnabled(false);
-    logPathLabel_ = new ui::ElidedLabel(this);
+    auto* footerInfo = new QWidget(this);
+    footerInfo->setObjectName(QStringLiteral("footerInfo"));
+    footerInfo->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto* footerRow = new QHBoxLayout(footerInfo);
+    footerRow->setContentsMargins(0, 0, 0, 0);
+    footerRow->setSpacing(8);
+    auto makeFooterLabel = [footerInfo](const QString& text) {
+        auto* label = new QLabel(text, footerInfo);
+        label->setStyleSheet(QStringLiteral("color:#5B6675;font-size:11px;background:transparent;"));
+        return label;
+    };
+    auto addFooterDot = [footerInfo, footerRow, makeFooterLabel]() {
+        auto* dot = makeFooterLabel(QStringLiteral("·"));
+        dot->setStyleSheet(QStringLiteral("color:#CBD5E1;font-size:11px;background:transparent;"));
+        footerRow->addWidget(dot, 0, Qt::AlignVCenter);
+    };
+    footerVersion_ = makeFooterLabel(QStringLiteral("v%1").arg(QStringLiteral(LABBEAM_VERSION)));
+    footerTarget_ = makeFooterLabel(QStringLiteral("目标 %1 fps").arg(currentFps()));
+    footerSpec_ = makeFooterLabel(QStringLiteral("H.264 + AAC · 1280×720"));
+    footerSample_ = makeFooterLabel(QStringLiteral("每 1 秒采样"));
+    footerRow->addWidget(footerVersion_, 0, Qt::AlignVCenter);
+    addFooterDot();
+    footerRow->addWidget(footerTarget_, 0, Qt::AlignVCenter);
+    addFooterDot();
+    footerRow->addWidget(footerSpec_, 0, Qt::AlignVCenter);
+    addFooterDot();
+    footerRow->addWidget(footerSample_, 0, Qt::AlignVCenter);
+    addFooterDot();
+
+    logPathLabel_ = new ui::ElidedLabel(footerInfo);
     logPathLabel_->setObjectName(QStringLiteral("logPathLabel"));
     logPathLabel_->applyFont(11, 400, false);
     logPathLabel_->setTextColor(QColor(QStringLiteral("#5B6675")));
     logPathLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    logPathLabel_->setWidthCap(430);
+    logPathLabel_->setWidthCap(330);
     const QString logPath = logFilePath();
     if (logPath.isEmpty()) {
         logPathLabel_->setText(QStringLiteral("日志：不可用"));
@@ -267,7 +322,8 @@ void MainWindow::buildUi()
         logPathLabel_->setText(QStringLiteral("日志：%1").arg(nativePath));
         logPathLabel_->setToolTip(QStringLiteral("实时日志文件：%1").arg(nativePath));
     }
-    statusBar()->addPermanentWidget(logPathLabel_);
+    footerRow->addWidget(logPathLabel_, 0, Qt::AlignVCenter);
+    statusBar()->addPermanentWidget(footerInfo);
     // 一个很小的透明占位控件，让页脚文字在日志路径被宽度上限省略时
     // 仍保留清晰的右边距。
     auto* footerSpacer = new QWidget(this);
@@ -277,22 +333,56 @@ void MainWindow::buildUi()
 
     setStyleSheet(ui::appStyleSheet());
 
-    cardPicker_ = new ui::CardPickerPopover(this);
-    connect(cardPicker_, &ui::CardPickerPopover::selectionChanged, this, &MainWindow::onCardSelectionChanged);
-    connect(cardPicker_, &ui::CardPickerPopover::resetRequested, this, &MainWindow::onCardResetRequested);
-    loadCardSelection();
-    cardPicker_->setSelection(selectedCardIds_);
+    // 性能页排序：从 ui.ini 读取（旧 ui/metricCards 在读取时清理），
+    // 排序变化由性能页发出 orderChanged，由 MainWindow 写回并记日志。
+    {
+        QSettings settings(uiSettingsPath(), QSettings::IniFormat);
+        performancePage_->setOrder(ui::loadPerformanceOrder(settings));
+    }
+    connect(performancePage_, &ui::PerformancePage::orderChanged, this, [this](const QStringList& order) {
+        QSettings settings(uiSettingsPath(), QSettings::IniFormat);
+        ui::savePerformanceOrder(settings, order);
+        qInfo().noquote() << QStringLiteral("Performance order: %1").arg(order.join(QLatin1Char(',')));
+    });
+
+    // 数据层与页面信号：输出历史加载（旧的进行中会话由 store 恢复为中断）、
+    // 日志尾随路径、关于页路径与页面错误提示。
+    QString historyError;
+    bool historyChanged = false;
+    if (!outputHistory_.load(&historyError, &historyChanged)) {
+        qWarning().noquote() << QStringLiteral("Output history load failed: %1").arg(historyError);
+        showError(QStringLiteral("输出历史读取失败"), historyError.isEmpty() ? QStringLiteral("无法读取输出历史文件。") : historyError);
+    } else if (historyChanged) {
+        saveOutputHistory();
+    }
+    outputsPage_->setStore(&outputHistory_);
+    connect(outputsPage_, &ui::OutputsPage::errorOccurred, this,
+            [this](const QString& title, const QString& message) { showError(title, message); });
+    connect(outputsPage_, &ui::OutputsPage::statusMessage, this,
+            [this](const QString& message) { statusBar()->showMessage(message, 3000); });
+
+    logsPage_->setLogFilePath(logFilePath());
+    connect(logsPage_, &ui::LogsPage::errorOccurred, this,
+            [this](const QString& title, const QString& message) { showError(title, message); });
+    connect(logsPage_, &ui::LogsPage::statusMessage, this,
+            [this](const QString& message) { statusBar()->showMessage(message, 3000); });
+
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    aboutPage_->setPaths(logFilePath(),
+                         uiSettingsPath(),
+                         outputHistory_.filePath(),
+                         QDir(dataDir).filePath(QStringLiteral("recordings")));
 
     wireSignals();
 
-    // 默认尺寸 1180x960，最小 1040x800；启动时按可用屏幕区域夹取
+    // 默认尺寸 1320x900，最小 1120x760；启动时按可用屏幕区域夹取
     // 初始尺寸，保证较小显示器也能得到可用窗口。
-    resize(1180, 960);
-    setMinimumSize(1040, 800);
+    resize(1320, 900);
+    setMinimumSize(1120, 760);
     if (screen_) {
         const QRect available = screen_->availableGeometry();
-        const int targetWidth = qMax(minimumWidth(), qMin(1180, available.width() - 32));
-        const int targetHeight = qMax(minimumHeight(), qMin(960, available.height() - 32));
+        const int targetWidth = qMax(minimumWidth(), qMin(1320, available.width() - 32));
+        const int targetHeight = qMax(minimumHeight(), qMin(900, available.height() - 32));
         resize(targetWidth, targetHeight);
         move(available.center() - QPoint(width() / 2, height() / 2));
     }
@@ -300,22 +390,23 @@ void MainWindow::buildUi()
     shownStats_ = CaptureStats{};
     setRtmpAvailable(true);
     metrics_.reset(buildMetricInputs(CaptureStats{}, nullptr, false));
-    rebuildMetricCards();
+    refreshMetricCards();
     applyRunningState(false);
     updateRecordingUi();
     updateMicUi();
     updatePreviewMeta();
+    updateFooter();
 }
 
 QWidget* MainWindow::buildTopBar(QWidget* parent)
 {
     auto* bar = new QWidget(parent);
     bar->setObjectName(QStringLiteral("topBar"));
-    bar->setFixedHeight(56);
+    bar->setFixedHeight(54);
 
     auto* row = new QHBoxLayout(bar);
     row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(10);
+    row->setSpacing(8);
 
     auto* mark = new QLabel(bar);
     mark->setPixmap(ui::iconPixmap(ui::Icon::Brand, ui::color::Accent, 28));
@@ -330,23 +421,37 @@ QWidget* MainWindow::buildTopBar(QWidget* parent)
     divider->setFixedSize(1, 16);
     divider->setStyleSheet(QStringLiteral("background:#DDE4EE;border:none;"));
 
-    auto* subtitle = new QLabel(QStringLiteral("采集控制台"), bar);
+    auto* subtitle = new QLabel(QStringLiteral("采集工作台"), bar);
     subtitle->setProperty("role", QStringLiteral("brandSub"));
 
     stageBadge_ = new ui::StatusPill(bar);
     stageBadge_->setObjectName(QStringLiteral("stageBadge"));
-    stageBadge_->setText(QStringLiteral("阶段 1C · 录制 / 推流"));
+    stageBadge_->setText(QStringLiteral("阶段 1D · 多页工作台"));
     stageBadge_->setTone(ui::StatusPill::Tone::Accent);
 
-    cardPickerButton_ = new QPushButton(QStringLiteral("自定义"), bar);
-    cardPickerButton_->setObjectName(QStringLiteral("cardPickerButton"));
-    cardPickerButton_->setProperty("small", true);
-    cardPickerButton_->setIcon(ui::icon(ui::Icon::Sliders, ui::color::Text2, 16));
-    cardPickerButton_->setIconSize(QSize(16, 16));
-    cardPickerButton_->setFixedHeight(32);
-    cardPickerButton_->setCursor(Qt::PointingHandCursor);
-    cardPickerButton_->setToolTip(QStringLiteral("自定义概览中显示的指标卡片"));
-    cardPickerButton_->setAccessibleName(QStringLiteral("自定义概览卡片"));
+    // 全局状态：LIVE/IDLE、录制/推流与快速停止输出（切页不中断）。
+    globalLiveBadge_ = new ui::StatusPill(bar);
+    globalLiveBadge_->setObjectName(QStringLiteral("globalLiveBadge"));
+    globalLiveBadge_->setText(QStringLiteral("IDLE"));
+    globalLiveBadge_->setTone(ui::StatusPill::Tone::Neutral);
+    globalLiveBadge_->setToolTip(QStringLiteral("预览状态：LIVE 预览中 / IDLE 未预览"));
+
+    globalRecBadge_ = new ui::StatusPill(bar);
+    globalRecBadge_->setObjectName(QStringLiteral("globalRecBadge"));
+    globalRecBadge_->setText(QStringLiteral("REC 00:00"));
+    globalRecBadge_->setTone(ui::StatusPill::Tone::Rec);
+    globalRecBadge_->setVisible(false);
+    globalRecBadge_->setToolTip(QStringLiteral("输出状态：录制 / 推流进行中；切换页面不会中断"));
+
+    stopOutputButton_ = new QPushButton(QStringLiteral("停止输出"), bar);
+    stopOutputButton_->setObjectName(QStringLiteral("stopOutputButton"));
+    stopOutputButton_->setIcon(ui::icon(ui::Icon::Stop, QColor(QStringLiteral("#B91C1C")), 14));
+    stopOutputButton_->setIconSize(QSize(14, 14));
+    stopOutputButton_->setFixedHeight(30);
+    stopOutputButton_->setCursor(Qt::PointingHandCursor);
+    stopOutputButton_->setToolTip(QStringLiteral("停止当前本地录制 / RTMP 推流（预览继续运行）"));
+    stopOutputButton_->setAccessibleName(QStringLiteral("停止输出"));
+    stopOutputButton_->setVisible(false);
 
     row->addWidget(mark, 0, Qt::AlignVCenter);
     row->addSpacing(2);
@@ -355,10 +460,12 @@ QWidget* MainWindow::buildTopBar(QWidget* parent)
     row->addWidget(divider, 0, Qt::AlignVCenter);
     row->addSpacing(4);
     row->addWidget(subtitle, 0, Qt::AlignVCenter);
-    row->addStretch(1);
+    row->addSpacing(4);
     row->addWidget(stageBadge_, 0, Qt::AlignVCenter);
-    row->addSpacing(2);
-    row->addWidget(cardPickerButton_, 0, Qt::AlignVCenter);
+    row->addStretch(1);
+    row->addWidget(globalLiveBadge_, 0, Qt::AlignVCenter);
+    row->addWidget(globalRecBadge_, 0, Qt::AlignVCenter);
+    row->addWidget(stopOutputButton_, 0, Qt::AlignVCenter);
     return bar;
 }
 
@@ -366,8 +473,8 @@ QFrame* MainWindow::buildPreviewCard(QWidget* parent)
 {
     auto* card = makeCard(parent);
     auto* layout = new QVBoxLayout(card);
-    layout->setContentsMargins(16, 14, 16, 16);
-    layout->setSpacing(10);
+    layout->setContentsMargins(14, 12, 14, 14);
+    layout->setSpacing(8);
 
     auto* header = new QHBoxLayout();
     header->setContentsMargins(0, 0, 0, 0);
@@ -409,13 +516,13 @@ QFrame* MainWindow::buildScreenCard(QWidget* parent)
 {
     auto* card = makeCard(parent);
     auto* layout = new QVBoxLayout(card);
-    layout->setContentsMargins(16, 14, 16, 16);
+    layout->setContentsMargins(14, 12, 14, 14);
     layout->setSpacing(0);
 
     layout->addWidget(makeRoleLabel(QStringLiteral("画面"), "sectionTitle", card));
-    layout->addSpacing(10);
+    layout->addSpacing(8);
     layout->addWidget(makeRoleLabel(QStringLiteral("采集范围"), "fieldLabel", card));
-    layout->addSpacing(6);
+    layout->addSpacing(5);
 
     auto* track = makeSegmentTrack(card);
     auto* trackLayout = new QHBoxLayout(track);
@@ -430,7 +537,7 @@ QFrame* MainWindow::buildScreenCard(QWidget* parent)
     trackLayout->addWidget(fullScreenRadio_, 1);
     trackLayout->addWidget(regionRadio_, 1);
     layout->addWidget(track);
-    layout->addSpacing(8);
+    layout->addSpacing(7);
 
     auto* regionRow = new QHBoxLayout();
     regionRow->setContentsMargins(0, 0, 0, 0);
@@ -452,7 +559,7 @@ QFrame* MainWindow::buildScreenCard(QWidget* parent)
     regionRow->addWidget(selectRegionButton_, 0);
     regionRow->addWidget(regionLabel_, 1);
     layout->addLayout(regionRow);
-    layout->addSpacing(10);
+    layout->addSpacing(8);
 
     auto* fpsRow = new QHBoxLayout();
     fpsRow->setContentsMargins(0, 0, 0, 0);
@@ -475,11 +582,11 @@ QFrame* MainWindow::buildOutputCard(QWidget* parent)
 {
     auto* card = makeCard(parent);
     auto* layout = new QVBoxLayout(card);
-    layout->setContentsMargins(16, 14, 16, 16);
+    layout->setContentsMargins(14, 12, 14, 14);
     layout->setSpacing(0);
 
     layout->addWidget(makeRoleLabel(QStringLiteral("输出"), "sectionTitle", card));
-    layout->addSpacing(10);
+    layout->addSpacing(8);
 
     // 输出目标分段（本地 FLV / RTMP 推流）；RTMP 不可用时在旁边
     // 显示 "1C" 标签。
@@ -505,7 +612,7 @@ QFrame* MainWindow::buildOutputCard(QWidget* parent)
     rtmpTag_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     targetRow->addWidget(rtmpTag_, 0, Qt::AlignVCenter);
     layout->addLayout(targetRow);
-    layout->addSpacing(10);
+    layout->addSpacing(8);
 
     outputStack_ = new QStackedWidget(card);
     outputStack_->setObjectName(QStringLiteral("outputStack"));
@@ -573,13 +680,13 @@ QFrame* MainWindow::buildOutputCard(QWidget* parent)
     outputStack_->addWidget(rtmpOutputPage_);
     outputStack_->setCurrentWidget(localOutputPage_);
     layout->addWidget(outputStack_);
-    layout->addSpacing(10);
+    layout->addSpacing(8);
 
     auto* divider = new QFrame(card);
     divider->setObjectName(QStringLiteral("divider"));
     divider->setFixedHeight(1);
     layout->addWidget(divider);
-    layout->addSpacing(10);
+    layout->addSpacing(8);
 
     // ---- 麦克风行
     auto* micRow = new QHBoxLayout();
@@ -600,7 +707,7 @@ QFrame* MainWindow::buildOutputCard(QWidget* parent)
     micSwitch_->setAccessibleName(QStringLiteral("麦克风开关"));
     micRow->addWidget(micSwitch_, 0, Qt::AlignVCenter);
     layout->addLayout(micRow);
-    layout->addSpacing(4);
+    layout->addSpacing(3);
 
     auto* micCaptionRow = new QHBoxLayout();
     micCaptionRow->setContentsMargins(0, 0, 0, 0);
@@ -623,8 +730,8 @@ QFrame* MainWindow::buildControlCard(QWidget* parent)
 {
     auto* card = makeCard(parent);
     auto* layout = new QVBoxLayout(card);
-    layout->setContentsMargins(16, 14, 16, 14);
-    layout->setSpacing(8);
+    layout->setContentsMargins(14, 11, 14, 12);
+    layout->setSpacing(6);
 
     startStopButton_ = new QPushButton(QStringLiteral("开始预览"), card);
     startStopButton_->setObjectName(QStringLiteral("primaryButton"));
@@ -662,7 +769,7 @@ QWidget* MainWindow::buildRail(QWidget* parent)
 
     auto* railLayout = new QVBoxLayout(rail);
     railLayout->setContentsMargins(0, 0, 0, 0);
-    railLayout->setSpacing(14);
+    railLayout->setSpacing(12);
 
     auto* scroll = new QScrollArea(rail);
     scroll->setObjectName(QStringLiteral("railScroll"));
@@ -681,7 +788,7 @@ QWidget* MainWindow::buildRail(QWidget* parent)
     content->setObjectName(QStringLiteral("railScrollContent"));
     auto* contentLayout = new QVBoxLayout(content);
     contentLayout->setContentsMargins(0, 0, 0, 0);
-    contentLayout->setSpacing(14);
+    contentLayout->setSpacing(12);
     contentLayout->addWidget(buildScreenCard(content));
     contentLayout->addWidget(buildOutputCard(content));
     contentLayout->addStretch(1);
@@ -694,7 +801,12 @@ QWidget* MainWindow::buildRail(QWidget* parent)
 
 void MainWindow::wireSignals()
 {
-    connect(cardPickerButton_, &QPushButton::clicked, this, &MainWindow::openCardPicker);
+    connect(tabBar_, &ui::AppTabBar::currentChanged, pages_, &QStackedWidget::setCurrentIndex);
+    connect(stopOutputButton_, &QPushButton::clicked, this, [this]() {
+        if (activePipeline_) {
+            stopRecording(false);
+        }
+    });
     connect(startStopButton_, &QPushButton::clicked, this, &MainWindow::togglePreview);
     connect(selectRegionButton_, &QPushButton::clicked, this, &MainWindow::onSelectRegionRequested);
     connect(regionRadio_, &QRadioButton::toggled, this, &MainWindow::onRegionRadioToggled);
@@ -710,6 +822,7 @@ void MainWindow::wireSignals()
         }
     });
     connect(fpsCombo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
+        updateFooter();
         if (!running_) {
             resetMetricsIdle(); // 新目标下不显示旧的帧率数值
         }
@@ -744,6 +857,7 @@ void MainWindow::wireSignals()
     connect(micSwitch_, &QCheckBox::toggled, this, [this](bool checked) {
         audioEnabled_ = checked;
         updateMicUi();
+        updateFooter();
         metrics_.updateContext(buildMetricInputs(CaptureStats{}, nullptr, false));
         refreshMetricCards();
     });
@@ -783,6 +897,7 @@ void MainWindow::applyInitialOptions(const StartOptions& options)
     updateRegionLabel();
     updateRtmpResolved();
     updateMicUi();
+    updateFooter();
     resetMetricsIdle();
 }
 
@@ -809,6 +924,10 @@ void MainWindow::applyRunningState(bool running)
     if (liveBadge_) {
         liveBadge_->setText(running ? QStringLiteral("LIVE") : QStringLiteral("IDLE"));
         liveBadge_->setTone(running ? ui::StatusPill::Tone::Live : ui::StatusPill::Tone::Neutral);
+    }
+    if (globalLiveBadge_) {
+        globalLiveBadge_->setText(running ? QStringLiteral("LIVE") : QStringLiteral("IDLE"));
+        globalLiveBadge_->setTone(running ? ui::StatusPill::Tone::Live : ui::StatusPill::Tone::Neutral);
     }
     if (preview_) {
         preview_->setRunning(running);
@@ -890,11 +1009,11 @@ QString MainWindow::resolveRtmpUrl(const QString& roomOrUrl) const
 void MainWindow::updateStageBadge()
 {
     if (stageBadge_) {
-        stageBadge_->setText(rtmpAvailable_ ? QStringLiteral("阶段 1C · 录制 / 推流")
+        stageBadge_->setText(rtmpAvailable_ ? QStringLiteral("阶段 1D · 多页工作台")
                                             : QStringLiteral("阶段 1B · 本地 FLV"));
     }
-    setWindowTitle(rtmpAvailable_ ? QStringLiteral("LabBeam 采集控制台（阶段 1C）")
-                                  : QStringLiteral("LabBeam 采集控制台（阶段 1B）"));
+    setWindowTitle(rtmpAvailable_ ? QStringLiteral("LabBeam 采集工作台（阶段 1D）")
+                                  : QStringLiteral("LabBeam 采集工作台（阶段 1B）"));
 }
 
 void MainWindow::setRtmpAvailable(bool available)
@@ -1412,6 +1531,30 @@ void MainWindow::startRecording()
         }
     }
 
+    // 阶段 1D：管线已启动且预览已就绪，开始记录输出会话。
+    {
+        OutputSession session;
+        session.kind = rtmp ? OutputKind::Rtmp : OutputKind::LocalFlv;
+        session.target = outputUrl;
+        session.captureWidth = region.width();
+        session.captureHeight = region.height();
+        session.fps = config.fps;
+        session.outputWidth = kOutputWidth;
+        session.outputHeight = kOutputHeight;
+        activeOutputSessionId_ = outputHistory_.begin(session);
+        if (const OutputSession* stored = outputHistory_.find(activeOutputSessionId_)) {
+            activeOutputSession_ = *stored;
+        } else {
+            activeOutputSession_ = session;
+            activeOutputSession_.id = activeOutputSessionId_;
+        }
+        activeOutputSession_.error.clear();
+        saveOutputHistory();
+        if (outputsPage_) {
+            outputsPage_->refresh();
+        }
+    }
+
     if (rtmp) {
         qInfo().noquote() << QStringLiteral("RTMP push started: output=%1 region=%2,%3 %4x%5 target=%6 fps codec=h264/aac output=1280x720 bitrate=2500kbps audio=%7")
                                  .arg(outputUrl)
@@ -1505,6 +1648,49 @@ void MainWindow::stopRecording(bool dueToPreviewStop)
     const CaptureStats captureNow = capturer_ ? capturer_->snapshot() : CaptureStats{};
     metrics_.noteOutputFinished(buildMetricInputs(captureNow, &finalStats, true));
 
+    // 阶段 1D：写入输出历史（完成/失败；本地补最终文件大小，RTMP 保持 0）。
+    if (!activeOutputSessionId_.isEmpty()) {
+        OutputSession session = activeOutputSession_;
+        session.durationSeconds = finalStats.elapsedSeconds;
+        session.framesEncoded = finalStats.framesEncoded;
+        session.packetsWritten = finalStats.packetsWritten;
+        session.bytesWritten = finalStats.bytesWritten;
+        session.rawDropped = finalStats.rawFramesDropped;
+        session.packetDropped = finalStats.packetsDropped;
+        session.audioPcmDropped = finalStats.audioPcmDropped;
+        session.timelineClamps = finalStats.timelineClamps;
+        session.audioActive = finalStats.audioActive;
+        session.audioFramesEncoded = finalStats.audioFramesEncoded;
+        session.audioPacketsWritten = finalStats.audioPacketsWritten;
+        session.fileBytes = (!rtmp && fileSize > 0) ? static_cast<quint64>(fileSize) : 0;
+        session.endedAt = QDateTime::currentDateTimeUtc();
+        if (!error.isEmpty()) {
+            session.status = OutputStatus::Failed;
+            session.error = error;
+        } else if (!wroteData) {
+            session.status = OutputStatus::Failed;
+            session.error = rtmp ? QStringLiteral("推流管线没有写出任何视频帧。") : QStringLiteral("录制管线没有写出任何视频帧。");
+        } else {
+            session.status = OutputStatus::Completed;
+            session.error.clear();
+        }
+        outputHistory_.finish(session);
+        qInfo().noquote() << QStringLiteral("Output session finished: id=%1 kind=%2 status=%3 duration=%4s frames=%5 packets=%6 file_bytes=%7 error=%8")
+                                 .arg(session.id)
+                                 .arg(rtmp ? QStringLiteral("rtmp") : QStringLiteral("local"))
+                                 .arg(session.status == OutputStatus::Completed ? QStringLiteral("completed") : QStringLiteral("failed"))
+                                 .arg(session.durationSeconds, 0, 'f', 2)
+                                 .arg(session.framesEncoded)
+                                 .arg(session.packetsWritten)
+                                 .arg(session.fileBytes)
+                                 .arg(session.error.isEmpty() ? QStringLiteral("none") : session.error);
+        activeOutputSessionId_.clear();
+        saveOutputHistory();
+        if (outputsPage_) {
+            outputsPage_->refresh();
+        }
+    }
+
     updateRecordingUi();
     setBoolStyleProperty(recordStatus_, "live", false);
     setBoolStyleProperty(recordStatus_, "error", !ok);
@@ -1570,6 +1756,13 @@ void MainWindow::updateRecordingUi()
     if (recBadge_) {
         recBadge_->setVisible(recording);
     }
+    if (globalRecBadge_) {
+        globalRecBadge_->setVisible(recording);
+    }
+    if (stopOutputButton_) {
+        stopOutputButton_->setVisible(recording);
+        stopOutputButton_->setEnabled(recording);
+    }
     if (micSwitch_) {
         micSwitch_->setEnabled(!recording);
     }
@@ -1593,117 +1786,22 @@ void MainWindow::updateRecordingStatus()
         recBadge_->setText(live ? QStringLiteral("推流 %1").arg(clock) : QStringLiteral("REC %1").arg(clock));
         recBadge_->setVisible(true);
     }
+    if (globalRecBadge_) {
+        globalRecBadge_->setText(live ? QStringLiteral("推流 %1").arg(clock) : QStringLiteral("REC %1").arg(clock));
+        globalRecBadge_->setVisible(true);
+    }
 }
 
 // ===========================================================================
-// 指标：卡片选择 / 持久化
+// 指标：固定核心卡与性能页快照
 // ===========================================================================
-
-void MainWindow::loadCardSelection()
-{
-    QSettings settings(uiSettingsPath(), QSettings::IniFormat);
-    selectedCardIds_ = ui::loadCardSelection(settings);
-}
-
-void MainWindow::saveCardSelection()
-{
-    QSettings settings(uiSettingsPath(), QSettings::IniFormat);
-    ui::saveCardSelection(settings, selectedCardIds_);
-}
-
-ui::MetricCard* MainWindow::ensureMetricCard(const QString& id)
-{
-    auto found = metricCards_.find(id);
-    if (found != metricCards_.end()) {
-        return found.value();
-    }
-    const ui::MetricDescriptor* descriptor = ui::findMetric(id);
-    if (!descriptor || !descriptor->selectable) {
-        return nullptr;
-    }
-    auto* card = new ui::MetricCard(id, metricsBand_);
-    connect(card, &ui::MetricCard::customizeRequested, this, &MainWindow::openCardPicker);
-    connect(card, &ui::MetricCard::hideRequested, this, [this, id]() {
-        if (selectedCardIds_.size() <= 1) {
-            return;
-        }
-        QStringList next = selectedCardIds_;
-        next.removeAll(id);
-        applyCardSelection(next);
-    });
-    metricCards_.insert(id, card);
-    return card;
-}
-
-void MainWindow::rebuildMetricCards()
-{
-    if (!metricRowsLayout_ || !metricsBand_) {
-        return;
-    }
-    for (ui::MetricCard* card : std::as_const(metricCards_)) {
-        card->hide();
-    }
-    while (QLayoutItem* item = metricRowsLayout_->takeAt(0)) {
-        delete item; // 行布局本身是 QLayoutItem；子卡片不会被删除
-    }
-
-    const QVector<int> rowCounts = ui::balancedRowCounts(selectedCardIds_.size());
-    int index = 0;
-    for (int count : rowCounts) {
-        auto* row = new QHBoxLayout();
-        row->setContentsMargins(0, 0, 0, 0);
-        row->setSpacing(12);
-        for (int i = 0; i < count && index < selectedCardIds_.size(); ++i, ++index) {
-            if (ui::MetricCard* card = ensureMetricCard(selectedCardIds_.at(index))) {
-                row->addWidget(card, 1);
-                card->show();
-            }
-        }
-        metricRowsLayout_->addLayout(row);
-    }
-    refreshMetricCards();
-    metricsBand_->updateGeometry();
-}
 
 void MainWindow::refreshMetricCards()
 {
     for (auto it = metricCards_.cbegin(); it != metricCards_.cend(); ++it) {
         it.value()->setView(metrics_.view(it.key()));
     }
-}
-
-void MainWindow::openCardPicker()
-{
-    if (!cardPicker_ || !cardPickerButton_) {
-        return;
-    }
-    if (cardPicker_->isVisible()) {
-        cardPicker_->hide();
-        return;
-    }
-    cardPicker_->setSelection(selectedCardIds_);
-    cardPicker_->popupAt(cardPickerButton_);
-}
-
-void MainWindow::applyCardSelection(const QStringList& ids)
-{
-    selectedCardIds_ = ui::normalizeCardSelection(ids);
-    saveCardSelection();
-    if (cardPicker_ && cardPicker_->selection() != selectedCardIds_) {
-        cardPicker_->setSelection(selectedCardIds_);
-    }
-    rebuildMetricCards();
-    qInfo().noquote() << QStringLiteral("Metric cards: %1").arg(selectedCardIds_.join(QLatin1Char(',')));
-}
-
-void MainWindow::onCardSelectionChanged(const QStringList& ids)
-{
-    applyCardSelection(ids);
-}
-
-void MainWindow::onCardResetRequested()
-{
-    applyCardSelection(ui::defaultCardIds());
+    updatePerformanceSnapshot();
 }
 
 // ===========================================================================
@@ -1758,6 +1856,11 @@ void MainWindow::sampleMetricsNow()
     if (activePipeline_) {
         const MediaPipelineStats pipelineStats = activePipeline_->stats();
         metrics_.sample(buildMetricInputs(capture, &pipelineStats, true));
+        // 输出会话进行中：同步真实计数到历史存储，并刷新输出页的进行中行。
+        syncActiveOutputSession();
+        if (outputsPage_) {
+            outputsPage_->refresh();
+        }
     } else {
         metrics_.sample(buildMetricInputs(capture, nullptr, false));
     }
@@ -1873,6 +1976,62 @@ void MainWindow::updateStats(const CaptureStats& stats)
     updatePreviewMeta();
 }
 
+void MainWindow::updateFooter()
+{
+    if (footerTarget_) {
+        footerTarget_->setText(QStringLiteral("目标 %1 fps").arg(currentFps()));
+    }
+    if (footerSpec_) {
+        footerSpec_->setText(audioEnabled_ ? QStringLiteral("H.264 + AAC · 1280×720")
+                                           : QStringLiteral("H.264（仅视频） · 1280×720"));
+    }
+}
+
+void MainWindow::updatePerformanceSnapshot()
+{
+    if (!performancePage_) {
+        return;
+    }
+    QHash<QString, ui::MetricView> views;
+    const QVector<ui::MetricDescriptor>& catalog = ui::metricCatalog();
+    views.reserve(catalog.size());
+    for (const ui::MetricDescriptor& descriptor : catalog) {
+        views.insert(descriptor.id, metrics_.view(descriptor.id));
+    }
+    performancePage_->setSnapshot(views, metrics_.displayInputs(), metrics_.hasOutputSession());
+}
+
+void MainWindow::syncActiveOutputSession()
+{
+    if (!activePipeline_ || activeOutputSessionId_.isEmpty()) {
+        return;
+    }
+    const MediaPipelineStats stats = activePipeline_->stats();
+    activeOutputSession_.durationSeconds = stats.elapsedSeconds;
+    activeOutputSession_.framesEncoded = stats.framesEncoded;
+    activeOutputSession_.packetsWritten = stats.packetsWritten;
+    activeOutputSession_.bytesWritten = stats.bytesWritten;
+    activeOutputSession_.rawDropped = stats.rawFramesDropped;
+    activeOutputSession_.packetDropped = stats.packetsDropped;
+    activeOutputSession_.audioPcmDropped = stats.audioPcmDropped;
+    activeOutputSession_.timelineClamps = stats.timelineClamps;
+    activeOutputSession_.audioActive = stats.audioActive;
+    activeOutputSession_.audioFramesEncoded = stats.audioFramesEncoded;
+    activeOutputSession_.audioPacketsWritten = stats.audioPacketsWritten;
+    outputHistory_.update(activeOutputSession_);
+}
+
+bool MainWindow::saveOutputHistory()
+{
+    QString error;
+    if (!outputHistory_.save(&error)) {
+        qWarning().noquote() << QStringLiteral("Output history save failed: %1").arg(error);
+        showError(QStringLiteral("输出历史保存失败"), error.isEmpty() ? QStringLiteral("无法写入输出历史文件。") : error);
+        return false;
+    }
+    return true;
+}
+
 void MainWindow::showError(const QString& title, const QString& message)
 {
     // 非模态、不抢焦点的错误展示。同时写入日志，这样 InfoBar 被
@@ -1885,9 +2044,6 @@ void MainWindow::showError(const QString& title, const QString& message)
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
-    if (cardPicker_ && cardPicker_->isVisible()) {
-        cardPicker_->hide();
-    }
     if (regionSelector_ && regionSelector_->isVisible()) {
         regionSelector_->hide();
     }

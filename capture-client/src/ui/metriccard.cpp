@@ -189,17 +189,4 @@ void MetricCard::leaveEvent(QEvent* event)
     QWidget::leaveEvent(event);
 }
 
-void MetricCard::contextMenuEvent(QContextMenuEvent* event)
-{
-    QMenu menu(this);
-    QAction* customize = menu.addAction(QStringLiteral("自定义卡片…"));
-    QAction* hide = menu.addAction(QStringLiteral("隐藏此卡片"));
-    QAction* chosen = menu.exec(event->globalPos());
-    if (chosen == customize) {
-        emit customizeRequested();
-    } else if (chosen == hide) {
-        emit hideRequested();
-    }
-}
-
 } // 命名空间 labbeam::ui

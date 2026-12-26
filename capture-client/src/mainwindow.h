@@ -1,6 +1,7 @@
 #pragma once
 
 #include "capturetypes.h"
+#include "outputhistory.h"
 #include "ui/metrics.h"
 
 #include <QElapsedTimer>
@@ -34,12 +35,17 @@ class MediaPipeline;
 struct MediaPipelineStats;
 
 namespace ui {
-class CardPickerPopover;
+class AboutPage;
+class AppTabBar;
+class CapturePage;
 class ElidedLabel;
 class FluentComboBox;
 class InfoBar;
 class LevelMeter;
+class LogsPage;
 class MetricCard;
+class OutputsPage;
+class PerformancePage;
 class StatusPill;
 class ToggleSwitch;
 } // 命名空间 ui
@@ -123,16 +129,14 @@ private:
     bool isRtmpMode() const;
     QString resolveRtmpUrl(const QString& roomOrUrl) const;
 
-    // --- 指标卡 -----------------------------------------------------------
-    ui::MetricCard* ensureMetricCard(const QString& id);
-    void rebuildMetricCards();
+    // --- 阶段 1D：页面壳、页脚与输出历史 --------------------------------
+    void updateFooter();
+    void updatePerformanceSnapshot();
+    void syncActiveOutputSession();
+    bool saveOutputHistory();
+
+    // --- 指标卡与性能页快照 ------------------------------------------------
     void refreshMetricCards();
-    void openCardPicker();
-    void applyCardSelection(const QStringList& ids);
-    void onCardSelectionChanged(const QStringList& ids);
-    void onCardResetRequested();
-    void loadCardSelection();
-    void saveCardSelection();
 
     // --- 指标采样 ---------------------------------------------------------
     ui::MetricInputs buildMetricInputs(const CaptureStats& capture,
@@ -149,17 +153,25 @@ private:
     // 顶栏。
     QWidget* topBar_ = nullptr;
     ui::StatusPill* stageBadge_ = nullptr;
-    QPushButton* cardPickerButton_ = nullptr;
+    ui::StatusPill* globalLiveBadge_ = nullptr;
+    ui::StatusPill* globalRecBadge_ = nullptr;
+    QPushButton* stopOutputButton_ = nullptr;
+
+    // 页面壳：页面标签、堆叠页面与五个页面。
+    ui::AppTabBar* tabBar_ = nullptr;
+    QStackedWidget* pages_ = nullptr;
+    ui::CapturePage* capturePage_ = nullptr;
+    ui::PerformancePage* performancePage_ = nullptr;
+    ui::OutputsPage* outputsPage_ = nullptr;
+    ui::LogsPage* logsPage_ = nullptr;
+    ui::AboutPage* aboutPage_ = nullptr;
 
     // 错误条。
     ui::InfoBar* infoBar_ = nullptr;
 
     // 概览指标带。
     QWidget* metricsBand_ = nullptr;
-    QVBoxLayout* metricRowsLayout_ = nullptr;
     QHash<QString, ui::MetricCard*> metricCards_;
-    QStringList selectedCardIds_;
-    ui::CardPickerPopover* cardPicker_ = nullptr;
 
     // 预览卡。
     PreviewWidget* preview_ = nullptr;
@@ -198,6 +210,15 @@ private:
 
     // 页脚。
     ui::ElidedLabel* logPathLabel_ = nullptr;
+    QLabel* footerVersion_ = nullptr;
+    QLabel* footerTarget_ = nullptr;
+    QLabel* footerSpec_ = nullptr;
+    QLabel* footerSample_ = nullptr;
+
+    // 输出历史（真实会话记录；MainWindow 负责 begin/update/finish/save）。
+    OutputHistoryStore outputHistory_;
+    QString activeOutputSessionId_;
+    OutputSession activeOutputSession_;
 
     RegionSelector* regionSelector_ = nullptr;
     std::shared_ptr<LatestFrameSlot> previewSlot_;
