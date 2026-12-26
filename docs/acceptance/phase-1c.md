@@ -1,5 +1,7 @@
 # 阶段 1C 验收记录 — 麦克风 AAC、音视频交错、RTMP/MediaMTX 与现代可自选界面
 
+> **后续说明（阶段 1D）**：界面已在 1D 按用户提供的 Argus 参考重构为多页工作台（采集/性能/输出/日志/关于）；主页面固定 4 张核心卡、**取消 1C 的卡片自选/隐藏**，自定义排序改在性能页；日志页/输出历史页为 1D 新增。1C 的后端（麦克风 AAC、音视频交错、本地 FLV、RTMP、MediaMTX ingest）保持不变。本文件保留 1C 时点的界面、截图与实测记录作为历史；当前界面、数据层与打包见 [phase-1d.md](phase-1d.md)。
+
 日期：2026-12-27  
 版本：`0.3.0-stage1c`（Qt 6.11.1 MinGW / FFmpeg 7.1.1 / QtMultimedia / MediaMTX v1.23.0）  
 环境：Windows x64（Ryzen 5 5600 / 2560×1440 / 100% 缩放），交互式桌面，默认麦克风 `麦克风 (KZ Acoustics M2)`；Go 1.27.5 与 MediaMTX v1.23.0 安装在 `.tools/`（git 忽略）。  

@@ -1,6 +1,6 @@
 # LabBeam 架构设计
 
-> 更新：2026-12-27。**当前已实现到阶段 1C（采集 + 预览 + H.264/AAC + 有界队列 + 真实 PTS + 本地 FLV + RTMP 推流 + MediaMTX ingest + 现代化可自选界面）**。文中带“规划/待阶段 X”的内容是目标设计，不是已交付能力；完成并实测后会逐项改成“已实现”，并同步到 `README.md` 与 `docs/acceptance/`。
+> 更新：2026-12-27。**当前已实现到阶段 1D（1A 采集/预览 + 1B H.264/本地 FLV + 1C 音频/RTMP/MediaMTX ingest + 1D Argus 风格多页工作台、性能页全部指标排序、真实日志/输出历史）**。文中带“规划/待阶段 X”的内容是目标设计，不是已交付能力；完成并实测后会逐项改成“已实现”，并同步到 `README.md` 与 `docs/acceptance/`。
 
 ## 1. 项目定位
 
@@ -16,7 +16,7 @@ LabBeam 是一条“采集端 → 媒体服务器 → 浏览器”的屏幕流�
 ```mermaid
 flowchart LR
   subgraph HOST["宿主机 · 交互式桌面（采集端必须在宿主机运行）"]
-    C["capture-client（自研编排）<br/>C++17 · Qt 6 · GDI 采集线程 · QtMultimedia 麦克风<br/>已实现：1A 预览 + 1B H.264→本地 FLV<br/>1C：AAC + 音视频交错 + RTMP 推流"]
+    C["capture-client（自研编排）<br/>C++17 · Qt 6 · GDI 采集线程 · QtMultimedia 麦克风<br/>已实现：1A 预览 + 1B H.264→本地 FLV<br/>1C：AAC + 音视频交错 + RTMP 推流<br/>1D：多页工作台 / 性能排序 / 日志 / 输出历史"]
     B["web-viewer（自写 JS 逻辑）<br/>浏览器 WebRTC(WHEP) 优先<br/>hls.js 回退"]
   end
 
@@ -44,7 +44,7 @@ flowchart LR
 
 **图例**：蓝色节点由我编写/编排；橙色节点是集成的 MediaMTX。`capture-client` 内使用 FFmpeg 库，`sidecar` 内启动 FFmpeg CLI，`browser` 内使用浏览器 WebRTC 与 hls.js，`signaling` 内使用 `gorilla/websocket`——这些库属于集成，不冒充自研。
 
-> 当前进度：`capture-client` 的 1A/1B/1C 已真实可运行（采集、预览、H.264+AAC、有界队列、PTS、本地 FLV、RTMP 推流）；MediaMTX v1.23.0 已安装并在本机实测 RTMP ingest / RTSP 回读 / API；HLS 与 WHEP 仍属阶段 2，边车、信令、观看页为后续阶段。自研/集成边界：**H.264 用 FFmpeg libx264、AAC 用 FFmpeg 原生编码器、FLV/RTMP 用 libavformat、麦克风采集用 QtMultimedia；自研的是采集/队列/PTS/音视频交错/编码-封装线程编排、停机冲刷、录制与推流交互、指标卡界面及验收工具**。
+> 当前进度：`capture-client` 的 1A/1B/1C/1D 已真实可运行（采集、预览、H.264+AAC、有界队列、PTS、本地 FLV、RTMP 推流；1D 多页工作台、性能页 12 项全部指标与自定义排序、日志尾随、输出历史、关于页）；MediaMTX v1.23.0 已安装并在本机实测 RTMP ingest / RTSP 回读 / API；HLS 与 WHEP 仍属阶段 2，边车、信令、观看页为后续阶段。自研/集成边界：**H.264 用 FFmpeg libx264、AAC 用 FFmpeg 原生编码器、FLV/RTMP 用 libavformat、麦克风采集用 QtMultimedia；自研的是采集/队列/PTS/音视频交错/编码-封装线程编排、停机冲刷、录制与推流交互、多页界面与性能排序、日志/输出数据层及验收工具**。
 
 ## 3. 数据流
 
@@ -78,12 +78,12 @@ flowchart LR
 
 | 组件 | 状态 | 职责 | 不负责 |
 |---|---|---|---|
-| `capture-client` | **1A/1B/1C 已实现** | 屏幕采集、预览、H.264+AAC 编码、音视频按 DTS 交错、本地 FLV、RTMP 推流、PTS 时间轴、有界队列、录制/推流状态与冲刷、指标卡与自选界面；阶段 3 加控制面 WS 客户端 | 不做媒体服务器，不做 WebRTC/HLS |
+| `capture-client` | **1A/1B/1C/1D 已实现** | 屏幕采集、预览、H.264+AAC 编码、音视频按 DTS 交错、本地 FLV、RTMP 推流、PTS 时间轴、有界队列、录制/推流状态与冲刷；1D 多页工作台（采集/性能/输出/日志/关于）、固定 4 卡、性能页全部指标与拖拽/按钮排序、滑动动画、日志尾随、输出历史；阶段 3 加控制面 WS 客户端 | 不做媒体服务器，不做 WebRTC/HLS |
 | MediaMTX | **1C 已安装 v1.23.0 并验证 RTMP ingest / RTSP 回读 / API**；HLS/WHEP 阶段 2 验收 | RTMP/RTSP 接入、路径管理、RTSP 转发、WHEP、HLS、可选录制开关 | 不做转码、不做信令/房间/鉴权 |
 | `transcoder-sidecar` | 阶段 2 规划 | 轮询 MediaMTX API、发现源路径、拉起/回收 FFmpeg、重试退避、日志 | 不重编码视频，不做媒体分发 |
 | `signaling` | 阶段 3 规划 | 注册、Token、心跳、在线状态、房间/会话、指令、静态观看页托管 | 不转发媒体、不做媒体鉴权、不做持久化业务数据 |
 | `web-viewer` | 阶段 2/3 规划 | WHEP 优先、HLS 回退、房间状态、指令入口 | 不做转码，不自己实现播放器协议栈 |
-| 部署/脚本/文档 | 1A/1B 构建/打包脚本；**1C 增加 MediaMTX 配置与启停脚本**；阶段 4 补 Compose | 可重复构建、启动、验收记录、面试材料 | 不把未验证的 Compose 说成已验证 |
+| 部署/脚本/文档 | 1A/1B 构建/打包脚本；**1C 增加 MediaMTX 配置与启停脚本**；**1D 增加多页界面、数据层、排序/日志/输出验收与 0.4.0-stage1d 包**；阶段 4 补 Compose | 可重复构建、启动、验收记录、面试材料 | 不把未验证的 Compose 说成已验证 |
 
 ## 5. 端口、路径与命名
 
@@ -97,7 +97,9 @@ flowchart LR
 | MediaMTX API | `http://127.0.0.1:9997/v3/paths/list` | **1C 已实测**（推流时 ready=true，停推后 items=0） |
 | 信令 + 观看页 | `http://127.0.0.1:8080/` | 阶段 3 |
 | WebRTC 本地 UDP | `8189/udp`（Docker 时需映射） | 阶段 4 |
-| 日志（采集端） | `QStandardPaths::AppLocalDataLocation`；本机实测在 `C:\Users\xcx\AppData\LocalLow\LabBeam\LabBeamCapture\capture.log`，界面右下角会显示实际路径 | 1A 已实现 |
+| 日志（采集端） | `QStandardPaths::AppLocalDataLocation`；本机实测在 `C:\Users\xcx\AppData\LocalLow\LabBeam\LabBeamCapture\capture.log`，界面页脚/日志页显示实际路径 | 1A 已实现；1D 日志页尾随展示 |
+| 界面配置 | 同目录 `ui.ini`；1D 只保存性能页顺序 `ui/performanceOrder`（旧 `ui/metricCards` 读取时清理） | 1C 曾存卡片选择；1D 改为性能排序持久化 |
+| 输出历史 | 同目录 `output-history.json`（最多 80 条；UTC ISO；QSaveFile 原子写） | 1D 已实现；旧“进行中”加载为“异常中断”并自动写回 |
 
 - `roomId` 规则：`[A-Za-z0-9_-]{1,32}`。
 - 用扁平路径名 `room_<id>` / `webrtc_<id>`，不依赖多层路径解析，方便日志检索和 API 过滤；`webrtc_` 前缀让边车能排除自己发布的路径，避免自激。
@@ -236,9 +238,20 @@ flowchart LR
 - 听感唇音同步未有效验证（测试时麦克风近乎静音）；结构上 PTS 已对齐，需用户用可听人声复测。
 - HLS/WHEP 观看链路、边车、信令仍为后续阶段；1C 的 MediaMTX 验证范围仅 RTMP ingest、RTSP 回读、API。
 
-### 6.6 界面重设计（1C）
+### 6.6 界面与数据层（1C 单页 → 1D 多页工作台）
 
-1C 同时把 Qt Widgets 界面重做为现代控制台：顶部概览指标带（火花线卡片）+ 左预览舞台 / 右控制栏、可自选指标卡（默认 4 张，最多 8 张，QSettings 持久化）、麦克风开关/状态/电平、输出目标（本地 FLV / RTMP）与错误 InfoBar。默认卡片为实测帧率、输出码率、抓屏耗时、丢帧；其他指标（音频电平、已编码帧数、抓取帧数、抓屏失败、分辨率、目标帧率、输出时长等）可按需显示。视觉 token、控件和指标采样逻辑集中在 `capture-client/src/ui/`；实测与预览图见 `docs/acceptance/phase-1c.md`。
+- **1C 旧界面**：单页控制台 = 顶部火花线指标带（默认 4 卡、自选 1–8 张、QSettings/INI 持久化）+ 左预览舞台 + 右控制栏 + InfoBar。1C 验收与旧截图保留在 `phase-1c.md`；卡片自选已在 1D 取消（见下）。
+- **1D 参考 Argus 信息架构**（用户提供截图，仅作布局/交互参考，不复制品牌/代码）：顶部页面标签 + 内容页 + 底部状态栏；设置/关于/日志等按域拆页；采集页固定 4 张核心指标卡；性能页 = 左侧对象列表 + 右侧大图。保留原生窗口框架，未做 frameless；默认 1320×900、最小 1120×760。
+- **页面与组件**（`src/ui/` 新增 9 对：`apptabbar`、`segmentedcontrol`、`capturepage`、`performanceobjectlist`、`performancechart`、`performancepage`、`logspage`、`outputspage`、`aboutpage`；删除 `cardpicker`）：
+  - **采集**：固定 4 卡（实测帧率、输出码率、抓屏耗时、丢帧），无自定义/隐藏；预览 + 画面/输出/控制；1C 全部行为保留。
+  - **性能**：左侧 **12 项全部指标**（11 项真实 + 队列深度“后续”空态）；每行图标/标题/当前值/mini sparkline/拖拽手柄；选中高亮垂直滑动；右侧 60s 大图（网格/坐标/目标线/图例/空态）、概览/详情、窗口统计、口径说明；分辨率 Aspect 占位、目标帧率标尺占位；无数据“—”，停止后“上次”；不造 0/不估算。
+  - **输出**：`output-history.json` 中的真实本地/RTMP 会话；摘要、筛选、进行中实时刷新、打开文件/文件夹、复制路径/地址；RTMP `fileBytes=0`；不删除输出文件；加载时旧“进行中”变“异常中断”并写回。
+  - **日志**：用 `LogTailReader` 尾随真实 `capture.log`（最近 400 行 + 约 400ms 增量）；级别筛选/搜索/自动跟随/重新加载/打开文件/文件夹/清空视图（只清显示）；最大 2000 条；不修改日志文件。
+  - **关于**：版本 0.4.0、自研/集成边界、环境、路径、常用命令。
+  - **全局**：AppTabBar 下划线 `QPropertyAnimation` 水平滑动（约 200ms）；全局 LIVE/IDLE、录制/推流胶囊、全局「停止输出」；InfoBar；底部状态栏；页面切换时采集/预览/输出继续。
+- **性能排序**：每行拖拽手柄（⋮⋮）+ 列表上方「上移 / 下移 / 置顶 / 恢复默认」+ `Alt+↑/↓/Home`；顺序归一化（去未知/重复、补缺失）、写 `ui.ini` 的 `ui/performanceOrder`、重启保留；选中项按 id 跟随；拖拽/切换时高亮用 `QPropertyAnimation`（OutCubic，约 240ms）垂直滑动；每次变更写 `Performance order: ...` 日志。
+- **数据层**（仅 QtCore）：`src/logtail.*`（日志行解析/级别/无效行/半行/截断/尾随）与 `src/outputhistory.*`（输出会话、容量 80、最新在前、UTC ISO、QSaveFile 原子写、损坏容错、异常中断恢复）。`tests/test_state.cpp` 覆盖；UI 指标/排序逻辑在 `tests/test_metrics.cpp`；核心队列/PTS 在 `tests/test_core.cpp`。Lead 修复了 `OutputHistoryStore::load()` 的自动写回与 Windows 读句柄关闭问题，并修正测试中的时区断言；`state_tests` 通过，CTest 3/3。
+- **截图与限制**：最终构建未取得干净的“采集页实时预览+指标”图（受控品牌源置顶被拒；含桌面的中间图删除，未交付）；交付采集页为安全空态图，性能/日志/输出页为真实数据；动画 GIF 由切换前/中间帧/落位三张真实截图合成。详见 [phase-1d.md](acceptance/phase-1d.md)。
 
 ## 7. MediaMTX 集成（1C 已接入；阶段 2 扩展）
 
@@ -326,13 +339,13 @@ ffmpeg -nostdin -hide_banner -loglevel warning \
 
 | 自研（我写的） | 集成（第三方/系统） |
 |---|---|
-| 采集线程调度、全屏/区域选择、预览最新帧槽、采样时间戳、有界队列与丢帧策略、PTS 时间轴、音视频编码/封装线程编排与停机冲刷、按 DTS 交错、RTMP/本地双输出、录制与推流状态机、指标卡自选与持久化（1C 已实现）；最小 WS 客户端 | Qt 6 Widgets/Multimedia、FFmpeg 库（libavformat/libavcodec/libavutil/libswscale，**libx264 编码器、AAC 编码器、FLV 封装器、RTMP 协议**）、Windows GDI/Win32 API |
+| 采集线程调度、全屏/区域选择、预览最新帧槽、采样时间戳、有界队列与丢帧策略、PTS 时间轴、音视频编码/封装线程编排与停机冲刷、按 DTS 交错、RTMP/本地双输出、录制与推流状态机、1D 多页工作台/性能排序与滑动动画/日志尾随/输出历史/关于页（1C/1D 已实现）；最小 WS 客户端 | Qt 6 Widgets/Multimedia、FFmpeg 库（libavformat/libavcodec/libavutil/libswscale，**libx264 编码器、AAC 编码器、FLV 封装器、RTMP 协议**）、Windows GDI/Win32 API |
 | Go 信令、Token 生命周期、心跳超时、房间/会话状态机、指令闭环、静态页托管 | Go 标准库、`gorilla/websocket` |
 | Go 边车：状态发现、FFmpeg 进程生命周期、重试退避、路径映射、日志 | FFmpeg CLI、libopus、MediaMTX RTSP/API |
 | 观看页 JS：WHEP 建连、HLS 回退、状态展示 | 浏览器 WebRTC 栈、hls.js |
 | 配置、CMake、构建/打包/验收脚本、架构/面试/验收文档 | MediaMTX：RTMP/RTSP 接入、WHEP、HLS、录制开关 |
 
-**一句话**：MediaMTX 是媒体服务器，不是自研；H.264/AAC 编码与 FLV/RTMP 封装传输来自集成的 FFmpeg 库，自研的是采集、队列、PTS、音视频交错、线程/停机编排、录制/推流交互、指标界面和验收工具；转码只发生在自研边车编排的 FFmpeg 进程里，视频不重编码；Token 只保护控制面。
+**一句话**：MediaMTX 是媒体服务器，不是自研；H.264/AAC 编码与 FLV/RTMP 封装传输来自集成的 FFmpeg 库，自研的是采集、队列、PTS、音视频交错、线程/停机编排、录制/推流交互、多页界面与性能排序、日志/输出数据层和验收工具；转码只发生在自研边车编排的 FFmpeg 进程里，视频不重编码；Token 只保护控制面。
 
 ## 14. 关键决策记录
 
@@ -348,8 +361,15 @@ ffmpeg -nostdin -hide_banner -loglevel warning \
 | 输出目标 | 本地 FLV 与 RTMP 互斥二选一（UI 分段 + `outputUrl` 前缀） | 简单清晰；不支持同一会话同时落盘和推流。未来若需要可加双目标，当前不做。 |
 | RTMP 失败处理 | 连接/打开失败在 start 报错并退出/InfoBar；写入失败置 failed 并停管线；不自动重连 | 1C 范围明确；实测错误端口约 5 s 报错；中途断流/自动重连/退避/重送序列头留到阶段 3/4。 |
 | MediaMTX 本机配置 | 最小 `deploy/mediamtx/mediamtx.yml` + `.tools/mediamtx-v1.23.0` + 启停脚本；API 仅 localhost；匿名 publish/read | 本地演示可快速复现；非生产鉴权。HLS/WHEP 配置已开但阶段 2 验收；不启用 SRT/MoQ，避免额外端口/证书。 |
-| 界面重设计 | 顶部火花线指标带 + 左预览舞台 / 右控制栏；默认 4 卡、最多 8 卡，自选并 QSettings 持久化；错误用内联 InfoBar；音频/输出目标同屏 | 指标优先、默认简洁、可自选；不引入 QML/Web/第三方 UI 库。代价：自绘控件较多、可访问性与高 DPI 需逐项验证；QMessageBox 改 InfoBar 后错误不再模态。 |
-| 提交粒度 | 1B 事后拆为 6 个原子提交（core 测试 / pipeline / UI / headless / package / docs）；1C 音频、RTMP、UI 继续按功能拆分 | 回应“不要一次性提交全部功能”；每个新提交尽量可独立理解/构建。 |
+| 界面重设计（1C） | 顶部火花线指标带 + 左预览舞台 / 右控制栏；默认 4 卡、最多 8 卡，自选并 QSettings 持久化；错误用内联 InfoBar；音频/输出目标同屏 | 指标优先、默认简洁、可自选；不引入 QML/Web/第三方 UI 库。代价：自绘控件较多、可访问性与高 DPI 需逐项验证；QMessageBox 改 InfoBar 后错误不再模态。1D 已用多页工作台取代该方案。 |
+| 1D 多页工作台 | 参考 Argus：原生窗口 + 顶部标签（采集/性能/输出/日志/关于）+ 内容页 + 底部状态栏；拆分为 `apptabbar`/页面组件；保留 1320×900、最小 1120×760 | 按域拆分内容、降低单页密度；页面切换时采集/输出继续；不写 frameless 以避免窗口/缩放风险。代价：页面状态需由 MainWindow 统一协调。 |
+| 1D 主页面固定 4 卡 + 性能页全部指标 | 用户确认：采集页固定实测帧率/输出码率/抓屏耗时/丢帧，去掉自定义入口；性能页左列表展示全部 12 项（11 真实 + 队列空态） | 主页面保持简洁固定；自定义能力转移为性能页排序；队列深度后端未暴露则以“后续”空态占位，不估算；代价：12 项在 1320×900 下需滚动。 |
+| 1D 性能排序 | 每行拖拽手柄 + 上移/下移/置顶/恢复默认 + Alt 快捷键；顺序写 `ui.ini` 的 `ui/performanceOrder`，默认=目录顺序；选中按 id 跟随 | 同时满足“拖拽”和“按钮”两种操作习惯；归一化丢弃未知/重复并补齐缺失；排序只改展示不改采样；代价：拖拽视口外自动滚动等边界未逐一自动化。 |
+| 1D 滑动动画 | 顶部标签下划线 `indicatorPos` + 性能页高亮 `indicatorY`，`QPropertyAnimation` OutCubic（约 200ms/240ms）；快速切换从当前位置续接 | 明确反馈当前位置与目标；未实现“减少动态效果”系统偏好读取，动画时长可后续配置。 |
+| 1D 日志页 | 读真实 `capture.log`（不另建内存日志源）；启动加载最近 400 行 + 约 400ms 尾随；最大 2000 条；只读文件 | 日志文件是单一事实源，重启后仍可看历史；不改日志系统；代价：轮询与解析半行/截断需处理，已由 `LogTailReader`/state_tests 覆盖。 |
+| 1D 输出历史 | 新增 `OutputHistoryStore`（JSON + QSaveFile，容量 80）；`begin/update/finish` 由 MainWindow 调用；begin/finish 后保存；旧“进行中”加载成“异常中断”并写回 | 输出历史跨重启可见、失败/中断可追溯；RTMP 不以文件大小判成功；代价：仅内存/JSON，不是数据库；测试会话交付前清理。 |
+| 1D 测试分层 | 3 个 CTest 目标：core（队列/PTS）、ui_logic（指标/排序/持久化）、state（日志/输出历史）；界面交互由 UI 子 agent 冒烟+截图 | 纯逻辑可自动验证；QtWidgets 动画/拖拽用中间帧与合成鼠标验证；不把所有鼠标交互自动化；代价：部分按钮/快捷键交用户手测。 |
+| 提交粒度 | 1B 事后拆为 6 个原子提交；1C/1D 继续按功能拆分；所有提交信息中文 | 回应“不要一次性提交全部功能”；每个新提交尽量可独立理解/构建；旧英文信息已用 filter-branch 重写，树内容不变。 |
 | FFmpeg 运行时 | exe 同目录放完整 FFmpeg DLL，优先于 Qt 自带 avcodec | Qt 6.11 自带 avcodec-61.dll 无 libx264；不解决会启动即失败；构建/打包均显式复制。 |
 | AAC→Opus 方案 | 边车 RTSP 拉原路径 → 视频 copy + 音频转 Opus → RTSP 发派生路径 | 文档支持、FFmpeg 7.1.1 即可；不依赖 WHIP/FFmpeg 8；未经实测前标注待验证。 |
 | HLS 回退 | 观看页回退到原路径 `room_<id>` | HLS 保留 AAC 音频；代价是延迟高于 WHEP，需实测。 |
@@ -366,11 +386,12 @@ ffmpeg -nostdin -hide_banner -loglevel warning \
 - **已实现并实测**：
   - 阶段 1A：GDI 采集线程、全屏/区域采集、帧率目标、最新帧预览、区域遮罩、日志、独立打包、Qt Creator CMake 工程。
   - 阶段 1B：FFmpeg 库链接、H.264 编码、有界原始帧/包队列、真实时间轴 PTS、本地 FLV 录制、headless 验收、队列/PTS 单测。已验证音频关闭路径与 0.2.0-stage1b 包。
-  - 阶段 1C（后端实测 + 界面实现）：QtMultimedia 麦克风采集、FFmpeg AAC、音视频队列/DTS 交错、共享 epoch、本地音视频 FLV、RTMP 推流、MediaMTX v1.23.0 ingest/RTSP/API 实测、`--rtmp`/`--no-audio`、错误路径；界面重做为现代指标带/预览/控制栏，支持自选指标卡、音视频状态、输出目标与 InfoBar（详见 [phase-1c](acceptance/phase-1c.md)）。
+  - 阶段 1C（后端实测 + 旧界面）：QtMultimedia 麦克风采集、FFmpeg AAC、音视频队列/DTS 交错、共享 epoch、本地音视频 FLV、RTMP 推流、MediaMTX v1.23.0 ingest/RTSP/API 实测、`--rtmp`/`--no-audio`、错误路径；旧单页界面的指标带/预览/控制栏/自选卡片（详见 [phase-1c](acceptance/phase-1c.md)，界面已被 1D 取代）。
+  - 阶段 1D（界面 + 数据层）：按 Argus 参考拆为 5 页工作台；采集页固定 4 卡；性能页 12 项全部指标 + 拖拽/按钮排序 + 持久化 + 滑动动画；日志页真实尾随；输出页真实历史（JSON 持久化/异常中断）；关于页；`logtail`/`outputhistory` 数据层与 `state_tests`；CTest 3/3；0.4.0-stage1d 独立包与包内回归（详见 [phase-1d](acceptance/phase-1d.md)）。Lead 接手修复了数据层测试/自动写回问题；UI 页面自测由子 agent 完成，Lead 复跑构建/测试/回归/打包。
 - **下一步**：阶段 2（MediaMTX 原路径 HLS/WHEP 验证、边车 AAC→Opus、RTSP 派生路径、观看页、延迟测量）。Go 1.27.5 已安装到 `.tools/go` 备用。
-- **明确未实现**：自动重连/退避、推流中途恢复、边车、信令、观看页、HLS/WHEP 验收、Docker Compose、端到端延迟测量。不得在 README/面试稿里当成已完成能力。1C 的“RTMP ingest 成功”不等于观看端已通。
-- 验收记录：[phase-0](acceptance/phase-0.md)、[phase-1a](acceptance/phase-1a.md)、[phase-1b](acceptance/phase-1b.md)、[phase-1c](acceptance/phase-1c.md)。
-- 面试材料：[interview.md](interview.md)（阶段 1C 已更新）。
+- **明确未实现**：自动重连/退避、推流中途恢复、边车、信令、观看页、HLS/WHEP 验收、Docker Compose、端到端延迟测量。不得在 README/面试稿里当成已完成能力。1C/1D 的“RTMP ingest 成功”不等于观看端已通。1D UI 的拖拽视口外自动滚动、Alt 快捷键、部分按钮逐项手测也未完成；最终构建没有干净的采集页实时截图（安全空态图替代）。
+- 验收记录：[phase-0](acceptance/phase-0.md)、[phase-1a](acceptance/phase-1a.md)、[phase-1b](acceptance/phase-1b.md)、[phase-1c](acceptance/phase-1c.md)、[phase-1d](acceptance/phase-1d.md)。
+- 面试材料：[interview.md](interview.md)（阶段 1D 已更新）。
 
 ## 16. 关联文档
 
