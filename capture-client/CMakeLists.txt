@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(LabBeamCapture VERSION 0.2.0 LANGUAGES CXX)
+project(LabBeamCapture VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,13 +13,12 @@ find_package(Threads REQUIRED)
 qt_standard_project_setup()
 
 # ---------------------------------------------------------------------------
-# FFmpeg development files (shared build: include/, lib/, bin/).
-# Resolution order:
-#   1. -DFFMPEG_ROOT=... or the FFMPEG_ROOT environment variable;
-#   2. ffmpeg.exe on PATH (derive its installation root);
-#   3. Gyan FFmpeg WinGet package (this machine's Qt Creator environment may
-#      not inherit the shell PATH).
-# Override with -DFFMPEG_ROOT=<path> if needed.
+# FFmpeg 开发文件（共享构建：include/、lib/、bin/）。
+# 查找顺序：
+#   1. -DFFMPEG_ROOT=... 或环境变量 FFMPEG_ROOT；
+#   2. PATH 上的 ffmpeg.exe（推导其安装根目录）；
+#   3. Gyan FFmpeg 的 WinGet 包目录（本机 Qt Creator 环境可能不继承 shell PATH）。
+# 需要时用 -DFFMPEG_ROOT=<路径> 覆盖。
 # ---------------------------------------------------------------------------
 set(FFMPEG_ROOT "" CACHE PATH "Root of an FFmpeg shared build (include/, lib/, bin/)")
 
@@ -81,9 +80,8 @@ foreach(_ffmpeg_component avformat avcodec avutil swscale)
         INTERFACE_INCLUDE_DIRECTORIES "${FFMPEG_INCLUDE_DIR}")
 endforeach()
 
-# UI components (theme, sparkline cards, picker, etc.) live under src/ui/ so
-# the UI layer can evolve without touching the capture/encode pipeline files.
-# Headers are included too so AUTOMOC picks up Q_OBJECT classes.
+# 界面组件（主题、火花线指标卡、卡片选择器等）集中放在 src/ui/ 下，
+# 便于界面演进时不改动采集/编码管线文件。头文件一并加入目标，供 AUTOMOC 处理 Q_OBJECT。
 file(GLOB LABBEAM_UI_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/*.h")
@@ -140,10 +138,9 @@ else()
     target_compile_options(LabBeamCapture PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-# The Qt 6.11 MinGW kit also ships an avcodec-61.dll (Qt Multimedia's FFmpeg,
-# without libx264). Windows resolves DLLs from the executable directory before
-# PATH, so put the full Gyan FFmpeg runtime next to the exe for both Qt Creator
-# runs and packaged runs. This avoids accidentally loading Qt's avcodec.
+# Qt 6.11 MinGW 套件自身也带一个 avcodec-61.dll（Qt Multimedia 的 FFmpeg，缺 libx264）。
+# Windows 会优先从可执行文件所在目录加载 DLL，因此把完整的 Gyan FFmpeg 运行时
+# 复制到 exe 旁边，Qt Creator 运行与打包运行都不会误加载 Qt 自带的 avcodec。
 file(GLOB _ffmpeg_runtime_dlls
     "${FFMPEG_ROOT}/bin/avcodec-*.dll"
     "${FFMPEG_ROOT}/bin/avformat-*.dll"
@@ -157,7 +154,7 @@ add_custom_command(TARGET LabBeamCapture POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_ffmpeg_runtime_dlls} "$<TARGET_FILE_DIR:LabBeamCapture>"
     COMMENT "Copying FFmpeg runtime DLLs next to LabBeamCapture.exe")
 
-# Small dependency-free tests for queue/PTS logic. Run:
+# 队列/PTS 逻辑的无依赖单元测试。运行：
 #   ctest --test-dir capture-client/build --output-on-failure
 add_executable(labbeam_core_tests
     tests/test_core.cpp
@@ -172,3 +169,18 @@ else()
     target_compile_options(labbeam_core_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 add_test(NAME core_tests COMMAND labbeam_core_tests)
+
+# 界面指标目录 / 1 Hz 历史追踪 / 卡片选择持久化单元测试，仅依赖 QtCore。
+add_executable(labbeam_ui_logic_tests
+    tests/test_metrics.cpp
+    src/ui/metrics.cpp
+    src/ui/metrics.h
+)
+target_include_directories(labbeam_ui_logic_tests PRIVATE src src/ui)
+target_link_libraries(labbeam_ui_logic_tests PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(labbeam_ui_logic_tests PRIVATE /utf-8 /W4)
+else()
+    target_compile_options(labbeam_ui_logic_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME ui_logic_tests COMMAND labbeam_ui_logic_tests)
