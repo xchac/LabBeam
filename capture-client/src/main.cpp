@@ -1,5 +1,7 @@
+#include "headlessrunner.h"
 #include "logging.h"
 #include "mainwindow.h"
+#include "screencapturer.h"
 
 #include <QApplication>
 #include <QCommandLineOption>
@@ -10,6 +12,8 @@
 #include <QRegularExpression>
 #include <QStyle>
 #include <QStyleFactory>
+
+#include <algorithm>
 
 int main(int argc, char* argv[])
 {
@@ -32,7 +36,7 @@ int main(int argc, char* argv[])
     qInfo().noquote() << QStringLiteral("LabBeamCapture %1: application starting").arg(QStringLiteral(LABBEAM_VERSION));
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("LabBeam capture client - stage 1A local screen preview"));
+    parser.setApplicationDescription(QStringLiteral("LabBeam capture client - stage 1B screen preview + local H.264/FLV recording"));
     parser.addHelpOption();
     parser.addVersionOption();
 
@@ -48,14 +52,37 @@ int main(int argc, char* argv[])
         QStringLiteral("region"),
         QStringLiteral("Capture region in physical pixels on the primary screen: x,y,w,h."),
         QStringLiteral("x,y,w,h"));
+    const QCommandLineOption recordOption(
+        QStringLiteral("record"),
+        QStringLiteral("Local FLV output path. In GUI mode it prefills the recording path; with --headless it is required."),
+        QStringLiteral("file.flv"));
+    const QCommandLineOption durationOption(
+        QStringLiteral("duration"),
+        QStringLiteral("Headless recording duration in seconds (1-3600). Default: 10."),
+        QStringLiteral("seconds"),
+        QStringLiteral("10"));
+    const QCommandLineOption headlessOption(
+        QStringLiteral("headless"),
+        QStringLiteral("Run capture -> H.264 -> FLV without any window (background acceptance mode). Requires --record."));
+    const QCommandLineOption noActivateOption(
+        QStringLiteral("no-activate"),
+        QStringLiteral("Show the window without activating it (does not steal foreground focus)."));
 
     parser.addOption(fpsOption);
     parser.addOption(noAutoStartOption);
     parser.addOption(regionOption);
+    parser.addOption(recordOption);
+    parser.addOption(durationOption);
+    parser.addOption(headlessOption);
+    parser.addOption(noActivateOption);
     parser.process(app);
 
     labbeam::StartOptions options;
     options.autoStart = !parser.isSet(noAutoStartOption);
+    options.noActivate = parser.isSet(noActivateOption);
+    if (parser.isSet(recordOption)) {
+        options.recordPath = parser.value(recordOption).trimmed();
+    }
 
     bool fpsOk = false;
     const int parsedFps = parser.value(fpsOption).toInt(&fpsOk);
@@ -92,7 +119,51 @@ int main(int argc, char* argv[])
         }
     }
 
+    if (parser.isSet(headlessOption)) {
+        if (options.recordPath.isEmpty()) {
+            qCritical() << "Headless mode requires --record <file.flv>";
+            return 2;
+        }
+        bool durationOk = false;
+        const int durationSeconds = parser.value(durationOption).toInt(&durationOk);
+        if (!durationOk || durationSeconds < 1 || durationSeconds > 3600) {
+            qCritical().noquote() << "Invalid --duration (expected 1-3600 seconds):" << parser.value(durationOption);
+            return 2;
+        }
+
+        const QRect fullScreen = labbeam::primaryScreenPhysicalRect();
+        if (fullScreen.isEmpty()) {
+            qCritical() << "No interactive desktop screen is available for headless capture";
+            return 2;
+        }
+        QRect region = options.hasRegion ? options.region.intersected(fullScreen) : fullScreen;
+        if (region.width() < 16 || region.height() < 16) {
+            qCritical().noquote() << "Headless region is outside the primary screen or too small:" << options.region
+                                  << "screen=" << fullScreen;
+            return 2;
+        }
+
+        labbeam::HeadlessOptions headless;
+        headless.region = region;
+        headless.fps = options.fps;
+        headless.durationSeconds = durationSeconds;
+        headless.outputPath = options.recordPath;
+        qInfo().noquote() << QStringLiteral("LabBeamCapture %1: headless run, output=%2 region=%3,%4 %5x%6 fps=%7 duration=%8s")
+                                 .arg(QStringLiteral(LABBEAM_VERSION))
+                                 .arg(headless.outputPath)
+                                 .arg(region.x())
+                                 .arg(region.y())
+                                 .arg(region.width())
+                                 .arg(region.height())
+                                 .arg(headless.fps)
+                                 .arg(headless.durationSeconds);
+        return labbeam::runHeadless(headless);
+    }
+
     labbeam::MainWindow window(options);
+    if (options.noActivate) {
+        window.setAttribute(Qt::WA_ShowWithoutActivating, true);
+    }
     window.show();
     const int exitCode = app.exec();
     qInfo().noquote() << QStringLiteral("LabBeamCapture exiting with code %1").arg(exitCode);

@@ -98,6 +98,8 @@ qt_add_executable(LabBeamCapture WIN32
     src/timelineclock.h
     src/videopipeline.h
     src/videopipeline.cpp
+    src/headlessrunner.h
+    src/headlessrunner.cpp
     src/logging.h
     src/logging.cpp
 )
