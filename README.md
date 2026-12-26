@@ -11,7 +11,7 @@
 
 ### 方式一：双击独立包（推荐先验证）
 
-打开 [dist/LabBeamCapture-0.4.0-stage1d](<dist/LabBeamCapture-0.4.0-stage1d>)，压缩包：[LabBeamCapture-0.4.0-stage1d.zip](<dist/LabBeamCapture-0.4.0-stage1d.zip>)（99,863,825 字节，SHA-256 `38420BA3B79B6C2C70E5516734C94FAFDEBB33F5ECA96AB8E17D8E9D730A19C4`）。
+本地打包产物位于 `dist/LabBeamCapture-0.4.0-stage1d/`，压缩包为 `dist/LabBeamCapture-0.4.0-stage1d.zip`（99,863,825 字节，SHA-256 `38420BA3B79B6C2C70E5516734C94FAFDEBB33F5ECA96AB8E17D8E9D730A19C4`）。`dist/` 仅保留在本地，未同步到仓库；从仓库克隆后请先按方式三在本地打包。
 
 - **只做本地 FLV 录制（含麦克风）**：双击 `启动LabBeam.cmd`（或 `LabBeamCapture.exe`；兼容旧名 `启动采集预览.cmd`）。
 - **做 RTMP 推流**：双击 `启动全套.cmd` — 先启动包内 MediaMTX（弹出一个日志窗口），约 2 秒后再启动 LabBeam；也可分别双击 `启动MediaMTX.cmd` 和 `启动LabBeam.cmd`。
@@ -31,13 +31,9 @@ C:\Users\<用户名>\AppData\LocalLow\LabBeam\LabBeamCapture\recordings\labbeam-
 > 包内已带 Qt（Widgets/Multimedia）、MinGW、FFmpeg 7.1.1、MediaMTX v1.23.0（exe/config/LICENSE），不需要安装 Qt/FFmpeg/MediaMTX，也不需要打开 Qt Creator。  
 > 包内 MediaMTX 仅用于本地 RTMP ingest 验收；观看端（HLS/WHEP）、边车、信令在阶段 2–4。
 
-![阶段 1D：性能页（全部 12 项指标、实时大图、拖拽手柄与排序按钮）](<docs/acceptance/phase-1d-performance.png>)
+> 界面预览截图、验收记录与模块文档仅保留在本地 `docs/` 与各模块目录中，未同步到仓库。
 
-![阶段 1D：采集页（固定 4 张核心卡、预览与控制栏；预览为空态，实时数据见性能/日志/输出页）](<docs/acceptance/phase-1d-capture.png>)
-
-更多安全预览图：[性能页自定义排序](<docs/acceptance/phase-1d-performance-sort.png>)、[录制中切到性能页](<docs/acceptance/phase-1d-performance-recording.png>)、[全部指标底部（音频/队列空态）](<docs/acceptance/phase-1d-performance-queue.png>)、[输出结果页](<docs/acceptance/phase-1d-outputs.png>)、[日志页](<docs/acceptance/phase-1d-logs.png>)、[关于页](<docs/acceptance/phase-1d-about.png>)、[滑动动画示意 GIF](<docs/acceptance/phase-1d-performance-slide.gif>)（由切换前/中间帧/落位三张真实截图合成，非连续录屏）。
-
-> 采集页预览图是**安全空态**：最终构建没能拿到干净的实时预览截图（受控品牌源 viewer 在最后一轮被系统拒绝置顶；出现的含桌面中间图已立即删除，未进入交付）。实时指标证据在性能/日志/输出页截图中。交付前已清理测试录制文件、`output-history.json` 与 `ui.ini`，首次启动为空历史、默认排序；`capture.log` 保留为真实日志。
+> 本地 `docs/acceptance/` 中的采集页预览图是**安全空态**：最终构建没能拿到干净的实时预览截图（受控品牌源 viewer 在最后一轮被系统拒绝置顶；出现的含桌面中间图已立即删除，未进入交付）。实时指标证据在本地性能/日志/输出页截图中。交付前已清理测试录制文件、`output-history.json` 与 `ui.ini`，首次启动为空历史、默认排序；`capture.log` 保留为真实日志。
 
 ### 方式二：Qt Creator 里运行
 
@@ -46,7 +42,7 @@ C:\Users\<用户名>\AppData\LocalLow\LabBeam\LabBeamCapture\recordings\labbeam-
 - **用 Release**（1A 实测 Debug 全屏约 12.7 fps，Release 约 29 fps）。
 - Lead 用命令行 Ninja 与**干净 PATH 的 MinGW Makefiles**（与 Qt Creator 同生成器）验证了 1D 构建与 CTest 3/3；**未在前台 Qt Creator 界面重建 1D**。
 - FFmpeg 查找顺序：`FFMPEG_ROOT` → PATH 上 ffmpeg → Gyan WinGet 包目录；构建后复制完整 FFmpeg DLL 到 exe 旁，避免 Qt 自带缺 libx264 的 avcodec。
-- 本机配置在 [capture-client/.qtcreator/CMakeLists.txt.user](<capture-client/.qtcreator/CMakeLists.txt.user>)（git 忽略）。
+- 本机配置在 `capture-client/.qtcreator/CMakeLists.txt.user`（git 忽略，仅本地）。
 
 ### 方式三：命令行构建 / 测试 / 打包
 
@@ -62,7 +58,7 @@ capture-client\build\LabBeamCapture.exe --headless --rtmp labbeam_test --duratio
 capture-client\build\LabBeamCapture.exe --headless --record F:\tmp\video.flv --duration 4 --no-audio
 ```
 
-更多参数、日志与排查见 [capture-client/README.md](<capture-client/README.md>) 与 [deploy/README.md](<deploy/README.md>)。
+更多参数、日志与排查见本机 `capture-client/README.md` 与 `deploy/README.md`（文档仅本地保留，未同步到仓库）。
 
 ## 当前已验证（真实记录，2026-12-27）
 
@@ -70,17 +66,17 @@ capture-client\build\LabBeamCapture.exe --headless --record F:\tmp\video.flv --d
 |---|---|
 | **单元测试** | CTest **3/3 通过**：`core_tests`（队列/PTS/共享 epoch/等待后丢弃）、`ui_logic_tests`（指标口径 + 核心 4 卡 + 性能排序归一化/持久化 + 音频状态）、`state_tests`（日志解析/尾随/半行/截断 + 输出历史 JSON/容量 80/异常中断/损坏容错） |
 | **构建** | Ninja Release 通过；干净 PATH 的 MinGW Makefiles（模拟 Qt Creator）configure/build/CTest 3/3 通过 |
-| **1D 采集页** | 固定 4 卡、无自定义入口；实时采集约 29.9 fps、抓屏约 12 ms、丢帧 0（见性能/日志页截图与日志）；最小 1120×760 实测可用 |
+| **1D 采集页** | 固定 4 卡、无自定义入口；实时采集约 29.9 fps、抓屏约 12 ms、丢帧 0（见本地性能/日志页截图与日志）；最小 1120×760 实测可用 |
 | **1D 性能页** | 12 项全部列于左侧并可滚动；11 项真实数据 + 队列深度“后续”空态；拖拽（合成鼠标验证）、上移/下移/置顶/恢复默认、重启顺序保留、选中项跟随、高亮滑动中间帧验证；窗口统计与图窗口口径一致 |
 | **1D 录制中切页** | 采集页开始本地录制 → 性能页继续；顶栏「停止输出」结束（12.75 s / 368 帧 / 4,375,771 B 写入历史）；预览继续 |
 | **1D 日志页** | 真实 `capture.log` 尾随；警告 4/565、搜索 `RTMP` 9/567；自动跟随/筛选/重新加载/打开/清空视图已接线 |
 | **1D 输出页** | 真实历史：本地 790 帧/26.86s/2,250,268 B、RTMP 395 帧/13.25s/fileBytes=0、新增本地 368 帧/12.75s/4,375,771 B；重启后仍显示；进行中行实时刷新；摘要/筛选/打开/复制已接线 |
 | **1C 后端回归（Lead 最终构建）** | 本地音视频 5 s（1000×700/30 fps）：151 帧、388 包、728,604 B、5.055 s，H.264+AAC，解码 exit 0，丢帧 0；RTMP 8 s（`verify_1d`）：242 帧、620 包，MediaMTX API ready、tracks=H264+MPEG-4 Audio，RTSP 读 H.264+AAC，停推后 items=0 |
 | **独立包（最简 PATH）** | 本地 4 s：122 帧、313 包、1,092,437 B、4.074 s，H.264+AAC，解码 exit 0；RTMP 6 s：183 帧、470 包，API ready，RTSP H.264+AAC，停推后 items=0；使用包内 Qt/FFmpeg/MediaMTX |
-| **1C 历史数据（保留）** | 本地 10 s：302 帧 + 473 AAC 包、1,684,116 B、10.090 s；RTMP 12 s：361 帧、927 包；仅视频 4 s；错误路径/exit 2；详见 [phase-1c.md](<docs/acceptance/phase-1c.md>) |
+| **1C 历史数据（保留）** | 本地 10 s：302 帧 + 473 AAC 包、1,684,116 B、10.090 s；RTMP 12 s：361 帧、927 包；仅视频 4 s；错误路径/exit 2；详见本地 `docs/acceptance/phase-1c.md` |
 | **1B/1A 历史数据（保留）** | 区域 1000×700/30 fps → 29.98 fps；全屏 30 fps → 26.77 fps；60 fps 目标 → 53.89 fps；1A 仅预览全屏 27.29 fps、区域 30/60/120 → 29.99/58.08/89.67 fps |
 
-完整命令、日志摘录、打包 SHA、未验证项见 [docs/acceptance/phase-1d.md](<docs/acceptance/phase-1d.md>) 与 [docs/acceptance/phase-1c.md](<docs/acceptance/phase-1c.md>)。以上为本机实测（同机有其它桌面程序），不是产品指标承诺。
+完整命令、日志摘录、打包 SHA、未验证项见本地 `docs/acceptance/phase-1d.md` 与 `docs/acceptance/phase-1c.md`（均未同步到仓库）。以上为本机实测（同机有其它桌面程序），不是产品指标承诺。
 
 ### 已知限制与待手测
 
@@ -117,7 +113,7 @@ flowchart LR
 
 **当前实际状态**：采集端 1A/1B/1C/1D 已落地；MediaMTX 已安装并验证 RTMP ingest、RTSP 回读、API；转码边车、信令、观看页、WHEP/HLS 观看、延迟测量、Compose 均未实现。
 
-**为什么边车走 RTSP 派生路径？** RTMP 音轨是 AAC，WHEP/WebRTC 需要 Opus，MediaMTX 只做协议路由/封装转换、不做转码。边车从 `room_<id>` 拉 RTSP，视频直通，只转音频，再发布到 `webrtc_<id>`；WHEP 看派生路径，HLS 回退仍看原路径（AAC）。详细推导见 [docs/architecture.md](<docs/architecture.md>)。
+**为什么边车走 RTSP 派生路径？** RTMP 音轨是 AAC，WHEP/WebRTC 需要 Opus，MediaMTX 只做协议路由/封装转换、不做转码。边车从 `room_<id>` 拉 RTSP，视频直通，只转音频，再发布到 `webrtc_<id>`；WHEP 看派生路径，HLS 回退仍看原路径（AAC）。详细推导见本地 `docs/architecture.md`（未同步到仓库）。
 
 ## 自研与集成边界
 
@@ -148,8 +144,8 @@ LabBeam/
 ├─ web-viewer/            # 静态观看页（阶段 2/3 规划）
 ├─ deploy/                # MediaMTX 配置（1C 已用）/ Docker Compose（阶段 4）
 ├─ scripts/               # 构建、打包、MediaMTX 启停脚本
-├─ docs/                  # 架构、面试、验收、工具
-├─ dist/                  # 本地打包产物（git 忽略）
+├─ docs/                  # 架构、面试、验收、工具（本地保留，未同步）
+├─ dist/                  # 本地打包产物（git 忽略，未同步）
 ├─ capture-client/build/  # 命令行构建产物（git 忽略）
 └─ .tools/                # Go / MediaMTX 等本机工具与下载（git 忽略）
 ```
@@ -162,15 +158,17 @@ LabBeam/
 - **截图隐私**：UI 预览使用自绘品牌图或空态，不截真实桌面；含桌面内容的调试图/测试 FLV 验收后删除；测试历史/配置清理后再交付。性能页动画 GIF 是“切换前/中间帧/落位”合成示意，不冒充连续录屏。
 - **验证节奏**：必要验收（单测、端到端真数据、错误路径、持久化、打包）必须做；视觉/交互做关键冒烟，不做无限穷举。
 
-## 文档
+## 文档（本地保留，未同步到仓库）
 
-- [docs/architecture.md](<docs/architecture.md>)：目标架构、数据流、线程/队列/PTS/音视频交错、MediaMTX 集成、边车/信令设计、失败行为、1D 界面/数据层、决策记录、自研/集成边界
-- [docs/interview.md](<docs/interview.md>)：3 分钟讲稿、60 秒版本、Q1–Q10 与追问、踩坑清单、简历措辞（阶段 1D 草稿）
-- [docs/acceptance/phase-1d.md](<docs/acceptance/phase-1d.md>)：**当前阶段**验收、用户确认方案、排序/动画、数据层、截图、回归、打包与手测
-- [docs/acceptance/phase-1c.md](<docs/acceptance/phase-1c.md>)：1C 音频/RTMP/MediaMTX 与旧界面验收（历史；界面已在 1D 重构）
-- [docs/acceptance/phase-1b.md](<docs/acceptance/phase-1b.md>) / [phase-1a.md](<docs/acceptance/phase-1a.md>) / [phase-0.md](<docs/acceptance/phase-0.md>)：历史验收
-- [docs/tooling.md](<docs/tooling.md>)：自测方式、窗口消息/无窗口模式与 Cua Driver 保留选项
-- 模块说明：[capture-client](<capture-client/README.md>)、[deploy](<deploy/README.md>)、[signaling](<signaling/README.md>)、[transcoder-sidecar](<transcoder-sidecar/README.md>)、[web-viewer](<web-viewer/README.md>)
+以下文档与验收截图仅保留在本机 `docs/` 与各模块目录中，不随仓库同步：
+
+- `docs/architecture.md`：目标架构、数据流、线程/队列/PTS/音视频交错、MediaMTX 集成、边车/信令设计、失败行为、1D 界面/数据层、决策记录、自研/集成边界
+- `docs/interview.md`：3 分钟讲稿、60 秒版本、Q1–Q10 与追问、踩坑清单、简历措辞（阶段 1D 草稿）
+- `docs/acceptance/phase-1d.md`：**当前阶段**验收、用户确认方案、排序/动画、数据层、截图、回归、打包与手测
+- `docs/acceptance/phase-1c.md`：1C 音频/RTMP/MediaMTX 与旧界面验收（历史；界面已在 1D 重构）
+- `docs/acceptance/phase-1b.md` / `docs/acceptance/phase-1a.md` / `docs/acceptance/phase-0.md`：历史验收
+- `docs/tooling.md`：自测方式、窗口消息/无窗口模式与 Cua Driver 保留选项
+- 模块说明：`capture-client/README.md`、`deploy/README.md`、`signaling/README.md`、`transcoder-sidecar/README.md`、`web-viewer/README.md`
 
 ## 后续路线
 
