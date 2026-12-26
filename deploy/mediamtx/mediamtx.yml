@@ -1,0 +1,53 @@
+# LabBeam stage 1C minimal MediaMTX v1.23.0 configuration (local demo).
+# Install MediaMTX under .tools/mediamtx-v1.23.0 (see scripts/run-mediamtx.ps1).
+# Stage 2 will extend this for WHEP/HLS/recording; this file already enables
+# RTMP ingest, RTSP/HLS readback and the localhost API used for verification.
+
+logLevel: info
+logDestinations: [stdout]
+
+api: true
+apiAddress: :9997
+
+rtsp: true
+rtspAddress: :8554
+
+# Not needed for the 1C demo; disabling avoids extra ports / generated certs.
+srt: false
+moq: false
+
+rtmp: true
+rtmpAddress: :1935
+
+hls: true
+hlsAddress: :8888
+hlsAllowOrigins: ["*"]
+
+webrtc: true
+webrtcAddress: :8889
+webrtcAllowOrigins: ["*"]
+webrtcLocalUDPAddress: :8189
+
+# Local demo auth boundary:
+#  - any client (no credentials) may publish/read RTMP/RTSP/HLS;
+#  - only localhost clients may call the API (used by tests / future sidecar).
+# This is NOT production auth. Token protection for the control plane arrives in
+# stage 3; media URLs carry no token in this MVP.
+authInternalUsers:
+  - user: any
+    pass:
+    ips: []
+    permissions:
+      - action: publish
+      - action: read
+      - action: playback
+  - user: any
+    pass:
+    ips: ["127.0.0.1", "::1"]
+    permissions:
+      - action: api
+      - action: metrics
+      - action: pprof
+
+paths:
+  all_others:

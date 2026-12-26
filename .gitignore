@@ -22,3 +22,7 @@ CMakeUserPresets.json
 # Logs and temporary files
 *.log
 *.tmp
+
+# MediaMTX may generate self-signed certs for optional protocols (MoQ)
+/auto.crt
+/auto.key
