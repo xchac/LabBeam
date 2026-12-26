@@ -52,14 +52,14 @@ void RegionSelector::paintEvent(QPaintEvent* event)
 
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.fillRect(rect(), QColor(5, 8, 13, 120));
+    painter.fillRect(rect(), QColor(8, 12, 22, 142));
 
     if (dragging_) {
         const QRect selection = QRect(start_, current_).normalized();
-        painter.fillRect(selection, QColor(56, 132, 255, 40));
-        painter.setPen(QPen(QColor(96, 165, 250), 2));
+        painter.fillRect(selection, QColor(37, 99, 235, 46));
+        painter.setPen(QPen(QColor(147, 197, 253), 2));
         painter.setBrush(Qt::NoBrush);
-        painter.drawRect(selection.adjusted(0, 0, -1, -1));
+        painter.drawRoundedRect(selection.adjusted(0, 0, -1, -1), 4, 4);
 
         const QString text = QStringLiteral("%1 × %2").arg(selection.width()).arg(selection.height());
         QFont labelFont = font();
@@ -72,25 +72,25 @@ void RegionSelector::paintEvent(QPaintEvent* event)
         if (labelPos.y() < 8) {
             labelPos.setY(selection.top() + 8);
         }
-        const QRect labelRect(labelPos, QSize(textSize.width() + 16, textSize.height() + 8));
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(15, 23, 42, 230));
-        painter.drawRoundedRect(labelRect, 5, 5);
-        painter.setPen(QColor(219, 234, 254));
+        const QRect labelRect(labelPos, QSize(textSize.width() + 20, textSize.height() + 10));
+        painter.setPen(QPen(QColor(255, 255, 255, 26), 1));
+        painter.setBrush(QColor(15, 23, 42, 238));
+        painter.drawRoundedRect(labelRect, 8, 8);
+        painter.setPen(QColor(226, 232, 240));
         painter.drawText(labelRect, Qt::AlignCenter, text);
     }
 
-    // Always-visible instruction pill at the top.
+    // 顶部始终可见的操作提示胶囊。
     const QString hint = QStringLiteral("拖动鼠标框选采集区域    ·    Esc 取消");
     QFont hintFont = font();
     hintFont.setPointSize(11);
     painter.setFont(hintFont);
     const QFontMetrics metrics(hintFont);
     const QSize hintSize = metrics.size(Qt::TextSingleLine, hint);
-    const QRect hintRect((width() - hintSize.width() - 36) / 2, 36, hintSize.width() + 36, hintSize.height() + 16);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(15, 23, 42, 235));
-    painter.drawRoundedRect(hintRect, 8, 8);
+    const QRect hintRect((width() - hintSize.width() - 44) / 2, 36, hintSize.width() + 44, hintSize.height() + 18);
+    painter.setPen(QPen(QColor(37, 99, 235, 180), 1));
+    painter.setBrush(QColor(15, 23, 42, 238));
+    painter.drawRoundedRect(hintRect, 11, 11);
     painter.setPen(QColor(226, 232, 240));
     painter.drawText(hintRect, Qt::AlignCenter, hint);
 }
@@ -142,8 +142,8 @@ void RegionSelector::keyPressEvent(QKeyEvent* event)
 void RegionSelector::closeEvent(QCloseEvent* event)
 {
     if (active_) {
-        // Closing with Alt+F4 or from the window manager must leave the main
-        // window in a consistent state (it expects either selected or canceled).
+        // 通过 Alt+F4 或窗口管理器关闭时，必须让主窗口保持在
+        // 一致状态（它预期收到“已选择”或“已取消”之一）。
         finish(false);
     }
     event->accept();
@@ -164,4 +164,4 @@ void RegionSelector::finish(bool accepted)
     }
 }
 
-} // namespace labbeam
+} // 命名空间 labbeam

@@ -8,10 +8,9 @@ class QScreen;
 
 namespace labbeam {
 
-// Full-screen translucent overlay for selecting a capture region on the
-// primary screen. Coordinates in the emitted signal are local logical pixels
-// relative to that screen; MainWindow converts them to physical pixels using
-// the screen's devicePixelRatio before handing them to GDI.
+// 用于在主屏上选择采集区域的全屏半透明遮罩。信号中携带的坐标
+// 是相对该屏幕的本地逻辑像素；MainWindow 会使用屏幕的
+// devicePixelRatio 将其换算为物理像素后再交给 GDI。
 class RegionSelector : public QWidget {
     Q_OBJECT
 
@@ -44,4 +43,4 @@ private:
     bool active_ = false;
 };
 
-} // namespace labbeam
+} // 命名空间 labbeam
