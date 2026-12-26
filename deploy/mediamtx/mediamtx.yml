@@ -1,7 +1,7 @@
-# LabBeam stage 1C minimal MediaMTX v1.23.0 configuration (local demo).
-# Install MediaMTX under .tools/mediamtx-v1.23.0 (see scripts/run-mediamtx.ps1).
-# Stage 2 will extend this for WHEP/HLS/recording; this file already enables
-# RTMP ingest, RTSP/HLS readback and the localhost API used for verification.
+# LabBeam 阶段 1C/1D 本地演示用 MediaMTX v1.23.0 最小配置。
+# MediaMTX 安装在 .tools/mediamtx-v1.23.0（见 scripts/run-mediamtx.ps1）。
+# 阶段 2 再扩展 WHEP/HLS/录制相关项；当前已启用 RTMP ingest、RTSP/HLS 回读
+# 与仅本机可访问的 API，用于验收。
 
 logLevel: info
 logDestinations: [stdout]
@@ -12,7 +12,7 @@ apiAddress: :9997
 rtsp: true
 rtspAddress: :8554
 
-# Not needed for the 1C demo; disabling avoids extra ports / generated certs.
+# 本地演示不需要 SRT/MoQ；关闭可避免额外端口与自动生成证书。
 srt: false
 moq: false
 
@@ -28,11 +28,11 @@ webrtcAddress: :8889
 webrtcAllowOrigins: ["*"]
 webrtcLocalUDPAddress: :8189
 
-# Local demo auth boundary:
-#  - any client (no credentials) may publish/read RTMP/RTSP/HLS;
-#  - only localhost clients may call the API (used by tests / future sidecar).
-# This is NOT production auth. Token protection for the control plane arrives in
-# stage 3; media URLs carry no token in this MVP.
+# 本地演示的鉴权边界：
+#  - 任意客户端（无需凭据）可以 publish/read RTMP/RTSP/HLS；
+#  - 仅本机客户端可以调用 API（验收脚本与后续边车使用）。
+# 这不是生产鉴权；控制面的 Token 保护在阶段 3 才加入；
+# 本 MVP 的媒体 URL 不携带 Token。
 authInternalUsers:
   - user: any
     pass:
