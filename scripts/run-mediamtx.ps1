@@ -1,13 +1,13 @@
 <#
-.SYNOPSIS
-    Start/stop the local MediaMTX v1.23.0 instance used by LabBeam stage 1C.
+.概要
+    启动/停止 LabBeam 阶段 1C 使用的本机 MediaMTX v1.23.0 实例。
 
-.DESCRIPTION
-    Local demo only: RTMP ingest (:1935), RTSP (:8554), HLS (:8888), WebRTC
-    (:8889) and API (:9997). Uses deploy/mediamtx/mediamtx.yml.
-    MediaMTX is an integrated third-party component, not part of LabBeam code.
+.说明
+    仅用于本地演示：RTMP ingest（:1935）、RTSP（:8554）、HLS（:8888）、
+    WebRTC（:8889）与 API（:9997），使用 deploy/mediamtx/mediamtx.yml。
+    MediaMTX 是集成的第三方组件，不属于 LabBeam 自研代码。
 
-.EXAMPLE
+.示例
     pwsh -File scripts/run-mediamtx.ps1
     pwsh -File scripts/run-mediamtx.ps1 -Stop
 #>

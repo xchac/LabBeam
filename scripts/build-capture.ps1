@@ -1,12 +1,13 @@
 <#
-.SYNOPSIS
-    Build the LabBeam capture client (stage 1A preview) with the local Qt 6.11.1
-    MinGW kit. Qt Creator can build the same CMake project through its kit; this
-    script is for repeatable command-line builds and packaging.
+.概要
+    使用本机 Qt 6.11.1 MinGW 套件构建 LabBeam 采集端。
+    Qt Creator 可通过自己的 Kit 构建同一个 CMake 工程；本脚本用于可重复的
+    命令行构建与打包（Release，支持 -Test 运行 CTest）。
 
-.EXAMPLE
+.示例
     pwsh -File scripts/build-capture.ps1
     pwsh -File scripts/build-capture.ps1 -Clean
+    pwsh -File scripts/build-capture.ps1 -Test
 #>
 [CmdletBinding()]
 param(
@@ -55,7 +56,7 @@ if ($Clean -and (Test-Path -LiteralPath $buildDir)) {
     Remove-Item -LiteralPath $buildDir -Recurse -Force
 }
 
-# Locate the FFmpeg shared development build (include/lib/bin).
+# 定位 FFmpeg 共享开发包（include/lib/bin）。
 if (-not $FfmpegRoot) {
     if ($env:FFMPEG_ROOT) {
         $FfmpegRoot = $env:FFMPEG_ROOT
