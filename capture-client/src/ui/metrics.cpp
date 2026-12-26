@@ -11,9 +11,9 @@
 namespace labbeam::ui {
 namespace {
 
-constexpr int kMaxCards = 8;
 constexpr int kHistorySize = 60;
-constexpr const char* kSettingsKey = "ui/metricCards";
+constexpr const char* kOrderSettingsKey = "ui/performanceOrder";
+constexpr const char* kLegacyCardsSettingsKey = "ui/metricCards";
 
 QString fmt2(double value)
 {
@@ -143,7 +143,7 @@ const QVector<MetricDescriptor>& metricCatalog()
          QStringLiteral("麦克风峰值电平（dBFS，-60..0）与音频状态；数据来自 MediaPipelineStats.audio*。"),
          QStringLiteral("音频"), MetricHue::Green, ChartKind::Line, false, true, QString()},
         {QStringLiteral("queue"), QStringLiteral("队列深度"),
-         QStringLiteral("原始帧/包队列深度；需要后端额外暴露队列长度，暂时不可选。"),
+         QStringLiteral("原始帧/包队列深度；需要后端额外暴露队列长度，当前仅占位（后续）。"),
          QStringLiteral("输出"), MetricHue::Sky, ChartKind::Line, false, false, QStringLiteral("后续")},
     };
     return catalog;
@@ -160,7 +160,7 @@ const MetricDescriptor* findMetric(const QString& id)
     return nullptr;
 }
 
-QStringList defaultCardIds()
+QStringList coreCardIds()
 {
     QStringList ids;
     for (const MetricDescriptor& descriptor : metricCatalog()) {
@@ -171,77 +171,62 @@ QStringList defaultCardIds()
     return ids;
 }
 
-QStringList selectableCardIds()
+QStringList defaultPerformanceOrder()
 {
     QStringList ids;
     for (const MetricDescriptor& descriptor : metricCatalog()) {
-        if (descriptor.selectable) {
-            ids << descriptor.id;
-        }
+        ids << descriptor.id;
     }
     return ids;
 }
 
-QStringList normalizeCardSelection(const QStringList& raw)
+QStringList normalizePerformanceOrder(const QStringList& raw)
 {
-    QSet<QString> wanted;
-    for (const QString& id : raw) {
-        const QString trimmed = id.trimmed();
-        if (!trimmed.isEmpty()) {
-            wanted.insert(trimmed);
-        }
-    }
     QStringList result;
+    QSet<QString> seen;
+    for (const QString& rawId : raw) {
+        const QString trimmed = rawId.trimmed();
+        if (trimmed.isEmpty() || seen.contains(trimmed)) {
+            continue;
+        }
+        const MetricDescriptor* descriptor = findMetric(trimmed);
+        if (!descriptor) {
+            continue;
+        }
+        seen.insert(descriptor->id);
+        result << descriptor->id;
+    }
+    // 补齐缺失的目录项（目录顺序），保证性能页始终覆盖全部指标。
     for (const MetricDescriptor& descriptor : metricCatalog()) {
-        if (descriptor.selectable && wanted.contains(descriptor.id)) {
+        if (!seen.contains(descriptor.id)) {
+            seen.insert(descriptor.id);
             result << descriptor.id;
         }
-    }
-    if (result.isEmpty()) {
-        return defaultCardIds();
-    }
-    if (result.size() > kMaxCards) {
-        result = result.mid(0, kMaxCards);
     }
     return result;
 }
 
-QStringList loadCardSelection(QSettings& settings)
+QStringList loadPerformanceOrder(QSettings& settings)
 {
-    const QVariant value = settings.value(QString::fromLatin1(kSettingsKey));
+    const QVariant value = settings.value(QString::fromLatin1(kOrderSettingsKey));
     QStringList raw;
     if (value.metaType().id() == QMetaType::QStringList) {
         raw = value.toStringList();
     } else if (value.isValid()) {
         raw = value.toString().split(QLatin1Char(','), Qt::SkipEmptyParts);
     }
-    return normalizeCardSelection(raw);
+    // 旧版卡片选择键不再作为功能入口，读取时顺手清理。
+    if (settings.contains(QString::fromLatin1(kLegacyCardsSettingsKey))) {
+        settings.remove(QString::fromLatin1(kLegacyCardsSettingsKey));
+        settings.sync();
+    }
+    return normalizePerformanceOrder(raw);
 }
 
-void saveCardSelection(QSettings& settings, const QStringList& ids)
+void savePerformanceOrder(QSettings& settings, const QStringList& ids)
 {
-    settings.setValue(QString::fromLatin1(kSettingsKey), normalizeCardSelection(ids));
+    settings.setValue(QString::fromLatin1(kOrderSettingsKey), normalizePerformanceOrder(ids));
     settings.sync();
-}
-
-QVector<int> balancedRowCounts(int count)
-{
-    if (count <= 0) {
-        return {};
-    }
-    if (count <= 4) {
-        return {count};
-    }
-    switch (count) {
-    case 5:
-        return {3, 2};
-    case 6:
-        return {3, 3};
-    case 7:
-        return {4, 3};
-    default:
-        return {4, 4};
-    }
 }
 
 void MetricsTracker::reset(const MetricInputs& context)
@@ -295,7 +280,7 @@ void MetricsTracker::push(const QString& id, double value)
 void MetricsTracker::resetOutputSeries()
 {
     series_.remove(QStringLiteral("bitrate"));
-    series_.remove(QStringLiteral("duration"));
+    series_.remove(QStringLiteral("elapsed"));
     series_.remove(QStringLiteral("encoded"));
     series_.remove(QStringLiteral("audio"));
 }
@@ -366,7 +351,7 @@ void MetricsTracker::sample(const MetricInputs& inputs)
             emaBitrate_ = static_cast<double>(inputs.bytesWritten) * 8.0 / 1000.0 / inputs.outputElapsed;
             bitrateValid_ = true;
             push(QStringLiteral("bitrate"), emaBitrate_);
-            push(QStringLiteral("duration"), static_cast<double>(inputs.bytesWritten) / 1e6);
+            push(QStringLiteral("elapsed"), inputs.outputElapsed);
             push(QStringLiteral("encoded"), static_cast<double>(inputs.framesEncoded) / inputs.outputElapsed);
             if (inputs.audioActive) {
                 push(QStringLiteral("audio"), dbFromPeak(inputs.audioLevel));
@@ -388,7 +373,7 @@ void MetricsTracker::sample(const MetricInputs& inputs)
             emaBitrate_ += 0.4 * (kbps - emaBitrate_);
         }
         push(QStringLiteral("bitrate"), emaBitrate_);
-        push(QStringLiteral("duration"), static_cast<double>(inputs.bytesWritten) / 1e6);
+        push(QStringLiteral("elapsed"), inputs.outputElapsed);
         const quint64 dFrames = inputs.framesEncoded >= outFrames_ ? inputs.framesEncoded - outFrames_ : 0;
         push(QStringLiteral("encoded"), static_cast<double>(dFrames) / dt);
         if (inputs.audioActive) {
@@ -455,6 +440,31 @@ void MetricsTracker::noteOutputFinished(const MetricInputs& inputs)
 QVector<double> MetricsTracker::samples(const QString& id) const
 {
     return series_.value(id);
+}
+
+MetricInputs MetricsTracker::displayInputs() const
+{
+    MetricInputs out = last_;
+    if (!out.outputActive && lastOutput_.valid) {
+        out.outputIsRtmp = lastOutput_.live;
+        out.outputElapsed = lastOutput_.elapsed;
+        out.framesEncoded = lastOutput_.frames;
+        out.packetsWritten = lastOutput_.packets;
+        out.bytesWritten = lastOutput_.bytes;
+        out.timelineClamps = lastOutput_.timelineClamps;
+        out.rawDropped = lastOutput_.rawDropped;
+        out.packetsDropped = lastOutput_.packetsDropped;
+        out.audioPcmDropped = lastOutput_.audioPcmDropped;
+        out.audioPacketsDropped = lastOutput_.audioPacketsDropped;
+        out.audioFramesEncoded = lastOutput_.audioFrames;
+        out.audioPacketsWritten = lastOutput_.audioPackets;
+        out.audioRequested = lastOutput_.audioRequested;
+        out.audioActive = lastOutput_.audioActive;
+        out.audioError = lastOutput_.audioError;
+        out.audioDevice = lastOutput_.audioDevice;
+        out.audioLevel = lastOutput_.audioActive ? std::pow(10.0, lastOutput_.audioDb / 20.0) : 0.0;
+    }
+    return out;
 }
 
 MetricView MetricsTracker::view(const QString& id) const
@@ -631,7 +641,7 @@ MetricView MetricsTracker::viewDuration() const
 {
     MetricView view;
     view.chart = ChartKind::Line;
-    view.samples = series_.value(QStringLiteral("duration"));
+    view.samples = series_.value(QStringLiteral("elapsed"));
     if (last_.outputActive) {
         view.tag = outputLabel(last_.outputIsRtmp);
         view.value = durationText(last_.outputElapsed);

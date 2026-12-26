@@ -22,6 +22,17 @@ enum class Icon {
     Mic,
     Warning,
     Check,
+    Activity,
+    Timer,
+    Broadcast,
+    FrameDrop,
+    Volume,
+    Copy,
+    Refresh,
+    FileText,
+    Info,
+    Search,
+    Layers,
 };
 
 // 在 rect 内绘制 16 单位网格图标；不需要图片资源或图标字体。

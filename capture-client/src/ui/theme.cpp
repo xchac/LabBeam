@@ -431,6 +431,187 @@ QMenu::separator {
     background: #EDF0F5;
     margin: 4px 6px;
 }
+QPushButton#stopOutputButton {
+    background: #FFF7F7;
+    border: 1px solid #F3C6C6;
+    border-radius: 8px;
+    color: #B91C1C;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 0 10px;
+}
+QPushButton#stopOutputButton:hover {
+    background: #FEE9E9;
+    border-color: #F0A8A8;
+}
+QPushButton#stopOutputButton:pressed {
+    background: #FCDADA;
+}
+QPushButton#stopOutputButton:focus {
+    border-color: #DC2626;
+}
+QLabel[role="pageTitle"] {
+    color: #0F172A;
+    font-size: 22px;
+    font-weight: 700;
+}
+QLabel[role="panelTitle"] {
+    color: #0F172A;
+    font-size: 20px;
+    font-weight: 600;
+}
+QLabel[role="panelSub"] {
+    color: #64748B;
+    font-size: 11px;
+}
+QLabel[role="leftTitle"] {
+    color: #0F172A;
+    font-size: 13px;
+    font-weight: 600;
+}
+QLabel[role="leftHint"] {
+    color: #64748B;
+    font-size: 11px;
+}
+QLabel[role="statLabel"] {
+    color: #64748B;
+    font-size: 11px;
+}
+QLabel[role="statValue"] {
+    color: #0F172A;
+    font-size: 19px;
+    font-weight: 600;
+}
+QLabel[role="statSuffix"] {
+    color: #64748B;
+    font-size: 11px;
+    font-weight: 500;
+}
+QLabel[role="noteText"] {
+    color: #475569;
+    font-size: 11px;
+}
+QLabel[role="detailLabel"] {
+    color: #64748B;
+    font-size: 12px;
+}
+QLabel[role="detailValue"] {
+    color: #0F172A;
+    font-size: 12px;
+    font-weight: 500;
+}
+QFrame#perfPanel {
+    background: #FFFFFF;
+    border: 1px solid #E4E9F1;
+    border-radius: 14px;
+}
+QFrame#noteStrip {
+    background: #F7F9FC;
+    border: 1px solid #E9EEF5;
+    border-radius: 10px;
+}
+QFrame#outputRow {
+    background: #FFFFFF;
+    border: 1px solid #E4E9F1;
+    border-radius: 12px;
+}
+QFrame#outputRow:hover {
+    border-color: #CBD5E1;
+}
+QLabel[role="outputKind"] {
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: 11px;
+    font-weight: 600;
+}
+QLabel[role="outputKind"][kind="local"] {
+    background: #F5F3FF;
+    color: #6D28D9;
+}
+QLabel[role="outputKind"][kind="rtmp"] {
+    background: #ECFEFF;
+    color: #0E7490;
+}
+QLabel[role="outputStatus"] {
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+QLabel[role="outputStatus"][state="recording"] {
+    background: #EFF6FF;
+    color: #2563EB;
+}
+QLabel[role="outputStatus"][state="completed"] {
+    background: #ECFDF5;
+    color: #0B7A5A;
+}
+QLabel[role="outputStatus"][state="failed"] {
+    background: #FEF2F2;
+    color: #B91C1C;
+}
+QLabel[role="outputStatus"][state="interrupted"] {
+    background: #FFF7ED;
+    color: #B45309;
+}
+QPlainTextEdit#logView {
+    background: #FFFFFF;
+    border: 1px solid #E4E9F1;
+    border-radius: 12px;
+    padding: 8px 10px;
+    color: #1E293B;
+    selection-background-color: #BFDBFE;
+    selection-color: #0F172A;
+    font-size: 12px;
+}
+QPlainTextEdit#logView:focus {
+    border-color: #BFD3F5;
+}
+QLabel[role="aboutName"] {
+    color: #0F172A;
+    font-size: 26px;
+    font-weight: 700;
+}
+QLabel[role="aboutVersion"] {
+    background: #EAF2FF;
+    color: #1D4ED8;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+QLabel[role="aboutStage"] {
+    color: #2563EB;
+    font-size: 12px;
+    font-weight: 600;
+}
+QLabel[role="aboutHeading"] {
+    color: #0F172A;
+    font-size: 13px;
+    font-weight: 600;
+}
+QLabel[role="aboutBody"] {
+    color: #475569;
+    font-size: 12px;
+}
+QLabel[role="aboutMuted"] {
+    color: #64748B;
+    font-size: 11px;
+}
+QLabel[role="aboutValue"] {
+    color: #0F172A;
+    font-size: 12px;
+    font-weight: 500;
+}
+QLabel[role="codeText"] {
+    background: #F7F9FC;
+    border: 1px solid #E9EEF5;
+    border-radius: 8px;
+    padding: 10px 12px;
+    color: #334155;
+    font-family: "Cascadia Mono", "Consolas", "Microsoft YaHei UI";
+    font-size: 11px;
+}
 )QSS");
 }
 

@@ -178,6 +178,92 @@ void paintIcon(QPainter& p, Icon icon, const QColor& color, const QRectF& rect)
         p.drawPath(path);
         break;
     }
+    case Icon::Activity: {
+        QPainterPath path;
+        path.moveTo(1.8, 8.6);
+        path.lineTo(4.6, 8.6);
+        path.lineTo(6.2, 4.2);
+        path.lineTo(8.6, 11.8);
+        path.lineTo(10.4, 7.2);
+        path.lineTo(11.8, 8.6);
+        path.lineTo(14.2, 8.6);
+        p.drawPath(path);
+        break;
+    }
+    case Icon::Timer: {
+        p.drawEllipse(QPointF(8.0, 8.4), 5.0, 5.0);
+        p.drawLine(QPointF(6.6, 2.1), QPointF(9.4, 2.1));
+        p.drawLine(QPointF(8.0, 8.4), QPointF(8.0, 5.5));
+        p.drawLine(QPointF(8.0, 8.4), QPointF(10.2, 9.6));
+        break;
+    }
+    case Icon::Broadcast: {
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        p.drawEllipse(QPointF(8.0, 8.0), 1.5, 1.5);
+        p.setBrush(Qt::NoBrush);
+        for (double radius : {3.9, 6.1}) {
+            p.drawArc(QRectF(8.0 - radius, 8.0 - radius, radius * 2.0, radius * 2.0), -50 * 16, 100 * 16);
+            p.drawArc(QRectF(8.0 - radius, 8.0 - radius, radius * 2.0, radius * 2.0), 130 * 16, 100 * 16);
+        }
+        break;
+    }
+    case Icon::FrameDrop: {
+        p.drawRoundedRect(QRectF(2.4, 3.2, 11.2, 9.6), 1.8, 1.8);
+        p.drawLine(QPointF(3.8, 4.4), QPointF(12.2, 11.6));
+        break;
+    }
+    case Icon::Volume: {
+        QPainterPath path;
+        path.moveTo(2.4, 6.2);
+        path.lineTo(4.9, 6.2);
+        path.lineTo(7.9, 3.6);
+        path.lineTo(7.9, 12.4);
+        path.lineTo(4.9, 9.8);
+        path.lineTo(2.4, 9.8);
+        path.closeSubpath();
+        p.drawPath(path);
+        p.drawArc(QRectF(7.2, 5.6, 4.4, 4.8), -55 * 16, 110 * 16);
+        p.drawArc(QRectF(6.6, 3.6, 7.6, 8.8), -50 * 16, 100 * 16);
+        break;
+    }
+    case Icon::Copy: {
+        p.drawRoundedRect(QRectF(5.4, 5.4, 7.4, 8.2), 1.5, 1.5);
+        p.drawRoundedRect(QRectF(3.2, 2.4, 7.4, 8.2), 1.5, 1.5);
+        break;
+    }
+    case Icon::Refresh: {
+        p.drawArc(QRectF(2.8, 2.8, 10.4, 10.4), 50 * 16, 280 * 16);
+        p.drawLine(QPointF(12.4, 3.6), QPointF(12.4, 6.6));
+        p.drawLine(QPointF(12.4, 3.6), QPointF(9.4, 3.6));
+        break;
+    }
+    case Icon::FileText: {
+        p.drawRoundedRect(QRectF(3.6, 2.2, 8.8, 11.6), 1.8, 1.8);
+        p.drawLine(QPointF(5.8, 5.8), QPointF(10.2, 5.8));
+        p.drawLine(QPointF(5.8, 8.2), QPointF(10.2, 8.2));
+        p.drawLine(QPointF(5.8, 10.6), QPointF(8.6, 10.6));
+        break;
+    }
+    case Icon::Info: {
+        p.drawEllipse(QPointF(8.0, 8.0), 5.6, 5.6);
+        p.drawLine(QPointF(8.0, 7.4), QPointF(8.0, 11.0));
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        p.drawEllipse(QPointF(8.0, 5.3), 0.9, 0.9);
+        break;
+    }
+    case Icon::Search: {
+        p.drawEllipse(QPointF(7.0, 7.0), 3.8, 3.8);
+        p.drawLine(QPointF(9.9, 9.9), QPointF(13.2, 13.2));
+        break;
+    }
+    case Icon::Layers: {
+        p.drawRoundedRect(QRectF(2.6, 3.4, 10.8, 2.8), 1.2, 1.2);
+        p.drawRoundedRect(QRectF(2.6, 6.6, 10.8, 2.8), 1.2, 1.2);
+        p.drawRoundedRect(QRectF(2.6, 9.8, 10.8, 2.8), 1.2, 1.2);
+        break;
+    }
     case Icon::Brand:
         break;
     }

@@ -15,8 +15,9 @@ enum class MetricHue { Blue, Violet, Amber, Rose, Teal, Sky, Green, Slate };
 // 指标没有数值历史时，图表区域的绘制方式。
 enum class ChartKind {
     Line,   // 迷你曲线（大多数指标的默认方式）
-    Aspect, // 装饰性 16:9 边框（采集分辨率卡）
-    Ruler,  // 装饰性目标刻度轨（目标帧率卡）
+    Aspect, // 装饰性 16:9 边框（采集分辨率）
+    Ruler,  // 装饰性目标刻度轨（目标帧率）
+    Empty,  // 后续占位（队列深度等，暂无真实数据）
 };
 
 struct MetricDescriptor {
@@ -33,16 +34,15 @@ struct MetricDescriptor {
 
 const QVector<MetricDescriptor>& metricCatalog();
 const MetricDescriptor* findMetric(const QString& id);
-QStringList defaultCardIds();
-QStringList selectableCardIds();
-// 丢弃未知/不可选 id、去重、恢复目录顺序，并把结果限制在 8 张以内。
-// 结果为空时回退到默认集合。
-QStringList normalizeCardSelection(const QStringList& raw);
-QStringList loadCardSelection(QSettings& settings);
-void saveCardSelection(QSettings& settings, const QStringList& ids);
-// 概览指标带的行分布：≤4 张为 1 行；5..8 张均衡分为两行
-// （3+2、3+3、4+3、4+4）。
-QVector<int> balancedRowCounts(int count);
+// 采集页固定的 4 张核心指标卡（目录顺序：实测帧率、输出码率、抓屏耗时、丢帧）。
+QStringList coreCardIds();
+// 性能页左列表的默认顺序：完整目录顺序（12 项，含占位的队列深度）。
+QStringList defaultPerformanceOrder();
+// 性能页排序归一化：丢弃未知 id、去重、保留用户顺序，并把缺失的目录项
+// 按目录顺序补到末尾；结果为空时回退到默认顺序。
+QStringList normalizePerformanceOrder(const QStringList& raw);
+QStringList loadPerformanceOrder(QSettings& settings);
+void savePerformanceOrder(QSettings& settings, const QStringList& ids);
 
 // 一次 1 Hz 采样所需的全部输入。由 MainWindow 从 CaptureStats 和
 // MediaPipelineStats 填充；1C 字段已接到当前后端。
@@ -123,6 +123,10 @@ public:
     MetricView view(const QString& id) const;
     QVector<double> samples(const QString& id) const;
     bool hasOutputSession() const { return lastOutput_.valid; }
+    // 供性能页读取的输入快照：当前上下文/采集计数 + 最近一次输出会话的
+    // 完整计数（当前无输出时用上次会话补齐；outputActive 仍为 false，
+    // 调用方可据此标注"上次"）。不改变跟踪器状态。
+    MetricInputs displayInputs() const;
 
 private:
     struct OutputRecord {

@@ -1,4 +1,4 @@
-// UI 指标目录、选择持久化与 1 Hz 指标跟踪器的单元测试。
+// UI 指标目录、性能页排序持久化与 1 Hz 指标跟踪器的单元测试。
 // 仅依赖 QtCore；不涉及控件、后端线程或音频设备。
 //
 // 已由 Lead 接入 CMake 的 `labbeam_ui_logic_tests` 目标（CTest：
@@ -66,44 +66,34 @@ MetricInputs captureInputs(double elapsed, quint64 frames, double averageCapture
     return in;
 }
 
-void testCatalogAndSelection()
+void testCatalogAndOrdering()
 {
-    CHECK_EQ(defaultCardIds().join(QLatin1Char(',')), QStringLiteral("fps,bitrate,capture,drops"));
+    CHECK_EQ(coreCardIds().join(QLatin1Char(',')), QStringLiteral("fps,bitrate,capture,drops"));
     CHECK(metricCatalog().size() == 12);
     CHECK(findMetric(QStringLiteral("audio")) != nullptr);
     CHECK(findMetric(QStringLiteral("queue")) != nullptr);
-    CHECK(findMetric(QStringLiteral("queue"))->selectable == false);
+    CHECK_EQ(findMetric(QStringLiteral("queue"))->badge, QStringLiteral("后续"));
     CHECK(findMetric(QStringLiteral("nope")) == nullptr);
-    CHECK(selectableCardIds().size() == 11);
 
-    // 未知 id 被丢弃，顺序按目录排列，重复项合并。
-    CHECK_EQ(normalizeCardSelection({QStringLiteral("drops"), QStringLiteral("nope"),
-                                     QStringLiteral("fps"), QStringLiteral("drops")})
+    // 默认顺序 = 目录顺序（全部 12 项，含占位的队列深度）。
+    const QString defaultOrder = QStringLiteral("fps,bitrate,capture,drops,duration,encoded,captured,failures,resolution,target,audio,queue");
+    CHECK_EQ(defaultPerformanceOrder().join(QLatin1Char(',')), defaultOrder);
+    CHECK_EQ(normalizePerformanceOrder({}).join(QLatin1Char(',')), defaultOrder);
+
+    // 用户顺序保留；未知 id 被丢弃、重复项合并；缺失项按目录顺序补到末尾。
+    CHECK_EQ(normalizePerformanceOrder({QStringLiteral("drops"), QStringLiteral("nope"),
+                                        QStringLiteral("fps"), QStringLiteral("drops")})
                  .join(QLatin1Char(',')),
-             QStringLiteral("fps,drops"));
-    // 空列表（或只含未知 id）回退到默认四张。
-    CHECK_EQ(normalizeCardSelection({}).join(QLatin1Char(',')),
-             QStringLiteral("fps,bitrate,capture,drops"));
-    CHECK_EQ(normalizeCardSelection({QStringLiteral("unknown")}).join(QLatin1Char(',')),
-             QStringLiteral("fps,bitrate,capture,drops"));
-    // 不可选的队列深度卡被忽略。
-    CHECK_EQ(normalizeCardSelection({QStringLiteral("queue")}).join(QLatin1Char(',')),
-             QStringLiteral("fps,bitrate,capture,drops"));
-    // 上限 8 张，并保持目录顺序。
-    const QStringList all = selectableCardIds();
-    const QStringList capped = normalizeCardSelection(all);
-    CHECK(capped.size() == 8);
-    CHECK_EQ(capped.join(QLatin1Char(',')), QStringLiteral("fps,bitrate,capture,drops,duration,encoded,captured,failures"));
-
-    CHECK(balancedRowCounts(1) == QVector<int>({1}));
-    CHECK(balancedRowCounts(4) == QVector<int>({4}));
-    CHECK(balancedRowCounts(5) == QVector<int>({3, 2}));
-    CHECK(balancedRowCounts(6) == QVector<int>({3, 3}));
-    CHECK(balancedRowCounts(7) == QVector<int>({4, 3}));
-    CHECK(balancedRowCounts(8) == QVector<int>({4, 4}));
+             QStringLiteral("drops,fps,bitrate,capture,duration,encoded,captured,failures,resolution,target,audio,queue"));
+    // 全量倒序自定义顺序保持稳定。
+    QStringList reversed;
+    for (const MetricDescriptor& descriptor : metricCatalog()) {
+        reversed.prepend(descriptor.id);
+    }
+    CHECK_EQ(normalizePerformanceOrder(reversed).join(QLatin1Char(',')), reversed.join(QLatin1Char(',')));
 }
 
-void testSelectionPersistence()
+void testOrderingPersistence()
 {
     // 写入当前工作目录下的唯一目录，使测试不依赖
     // agent/沙箱会话中 %TEMP% 是否可写。
@@ -118,20 +108,26 @@ void testSelectionPersistence()
     const QString path = QDir(dirPath).filePath(QStringLiteral("ui.ini"));
     {
         QSettings settings(path, QSettings::IniFormat);
-        CHECK_EQ(loadCardSelection(settings).join(QLatin1Char(',')),
-                 QStringLiteral("fps,bitrate,capture,drops"));
-        saveCardSelection(settings, {QStringLiteral("target"), QStringLiteral("audio"),
-                                     QStringLiteral("fps"), QStringLiteral("unknown")});
+        CHECK_EQ(loadPerformanceOrder(settings).join(QLatin1Char(',')),
+                 QStringLiteral("fps,bitrate,capture,drops,duration,encoded,captured,failures,resolution,target,audio,queue"));
+        savePerformanceOrder(settings, {QStringLiteral("target"), QStringLiteral("audio"),
+                                        QStringLiteral("fps"), QStringLiteral("unknown")});
     }
     {
         QSettings settings(path, QSettings::IniFormat);
-        CHECK_EQ(loadCardSelection(settings).join(QLatin1Char(',')),
-                 QStringLiteral("fps,target,audio"));
+        // 保存时补全缺失目录项，重启后仍为 12 项完整顺序。
+        CHECK_EQ(loadPerformanceOrder(settings).join(QLatin1Char(',')),
+                 QStringLiteral("target,audio,fps,bitrate,capture,drops,duration,encoded,captured,failures,resolution,queue"));
         // 逗号分隔的字符串值同样兼容。
-        settings.setValue(QStringLiteral("ui/metricCards"), QStringLiteral("drops,capture"));
+        settings.setValue(QStringLiteral("ui/performanceOrder"), QStringLiteral("drops,capture"));
         settings.sync();
-        CHECK_EQ(loadCardSelection(settings).join(QLatin1Char(',')),
-                 QStringLiteral("capture,drops"));
+        CHECK_EQ(loadPerformanceOrder(settings).join(QLatin1Char(',')),
+                 QStringLiteral("drops,capture,fps,bitrate,duration,encoded,captured,failures,resolution,target,audio,queue"));
+        // 旧版卡片选择键不再作为功能入口，读取时清理。
+        settings.setValue(QStringLiteral("ui/metricCards"), QStringLiteral("fps,bitrate"));
+        settings.sync();
+        loadPerformanceOrder(settings);
+        CHECK(!settings.contains(QStringLiteral("ui/metricCards")));
     }
     QDir(dirPath).removeRecursively();
 }
@@ -443,8 +439,8 @@ void testFormattingAndEmptyStates()
 
 int main()
 {
-    testCatalogAndSelection();
-    testSelectionPersistence();
+    testCatalogAndOrdering();
+    testOrderingPersistence();
     testCaptureSampling();
     testOutputSamplingAndRetention();
     testAudioFailureAndMicOff();
