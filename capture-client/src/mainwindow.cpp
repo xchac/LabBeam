@@ -568,6 +568,7 @@ void MainWindow::applyInitialOptions(const StartOptions& options)
     const int index = fpsCombo_->findData(options.fps);
     fpsCombo_->setCurrentIndex(index >= 0 ? index : fpsCombo_->findData(30));
 
+    audioEnabled_ = options.audioEnabled;
     const QString recordPath = options.recordPath.trimmed().isEmpty() ? defaultRecordingPath()
                                                                        : options.recordPath.trimmed();
     recordPathEdit_->setText(QDir::toNativeSeparators(recordPath));
@@ -908,13 +909,14 @@ void MainWindow::startRecording()
     }
 
     MediaPipelineConfig config;
-    config.outputPath = outputPath;
+    config.outputUrl = outputPath;
     config.inputWidth = region.width();
     config.inputHeight = region.height();
     config.outputWidth = 1280;
     config.outputHeight = 720;
     config.fps = currentFps();
     config.bitrateKbps = 2500;
+    config.audioEnabled = audioEnabled_;
     config.rawQueueCapacity = 8;
     config.packetQueueCapacity = 32;
 
@@ -972,23 +974,28 @@ void MainWindow::stopRecording(bool dueToPreviewStop)
 
     const MediaPipelineStats finalStats = pipeline->stats();
     const QString error = pipeline->lastError();
-    const qint64 fileSize = QFileInfo(finalStats.outputPath).exists() ? QFileInfo(finalStats.outputPath).size() : -1;
-    const std::uint64_t dropped = finalStats.rawFramesDropped + finalStats.packetsDropped;
+    const qint64 fileSize = QFileInfo(finalStats.outputUrl).exists() ? QFileInfo(finalStats.outputUrl).size() : -1;
+    const std::uint64_t dropped = finalStats.rawFramesDropped + finalStats.packetsDropped + finalStats.audioPcmDropped;
     const bool wroteData = finalStats.framesEncoded > 0 && finalStats.packetsWritten > 0;
     const bool ok = error.isEmpty() && wroteData;
 
-    qInfo().noquote() << QStringLiteral("Local recording finished: ok=%1 output=%2 file_bytes=%3 frames_encoded=%4 packets_written=%5 raw_dropped=%6 packet_dropped=%7 timeline_clamps=%8 elapsed=%9s payload_bytes=%10 error=%11")
+    qInfo().noquote() << QStringLiteral("Local recording finished: ok=%1 output=%2 file_bytes=%3 frames_encoded=%4 packets_written=%5 raw_dropped=%6 packet_dropped=%7 audio_active=%8 audio_frames=%9 audio_packets=%10 audio_pcm_dropped=%11 timeline_clamps=%12 elapsed=%13s payload_bytes=%14 error=%15 audio_error=%16")
                              .arg(ok ? 1 : 0)
-                             .arg(finalStats.outputPath)
+                             .arg(finalStats.outputUrl)
                              .arg(fileSize)
                              .arg(finalStats.framesEncoded)
                              .arg(finalStats.packetsWritten)
                              .arg(finalStats.rawFramesDropped)
                              .arg(finalStats.packetsDropped)
+                             .arg(finalStats.audioActive ? 1 : 0)
+                             .arg(finalStats.audioFramesEncoded)
+                             .arg(finalStats.audioPacketsWritten)
+                             .arg(finalStats.audioPcmDropped)
                              .arg(finalStats.timelineClamps)
                              .arg(finalStats.elapsedSeconds, 0, 'f', 2)
                              .arg(finalStats.bytesWritten)
-                             .arg(error.isEmpty() ? QStringLiteral("none") : error);
+                             .arg(error.isEmpty() ? QStringLiteral("none") : error)
+                             .arg(finalStats.audioError.isEmpty() ? QStringLiteral("none") : finalStats.audioError);
 
     updateRecordingUi();
     setBoolStyleProperty(recordStatus_, "live", false);
@@ -1033,7 +1040,7 @@ void MainWindow::updateRecordingStatus()
         return;
     }
     const MediaPipelineStats stats = activePipeline_->stats();
-    const std::uint64_t dropped = stats.rawFramesDropped + stats.packetsDropped;
+    const std::uint64_t dropped = stats.rawFramesDropped + stats.packetsDropped + stats.audioPcmDropped;
     recordStatus_->setText(QStringLiteral("录制中 · 编码 %1 帧 · 丢 %2").arg(stats.framesEncoded).arg(dropped));
 }
 

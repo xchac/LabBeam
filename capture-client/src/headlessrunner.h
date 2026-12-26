@@ -14,6 +14,7 @@ struct HeadlessOptions {
     int outputWidth = 1280;
     int outputHeight = 720;
     int bitrateKbps = 2500;
+    bool audioEnabled = true;
 };
 
 // Runs screen capture -> H.264 -> FLV without creating any window. Used for

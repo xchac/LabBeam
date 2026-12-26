@@ -36,7 +36,7 @@ int main(int argc, char* argv[])
     qInfo().noquote() << QStringLiteral("LabBeamCapture %1: application starting").arg(QStringLiteral(LABBEAM_VERSION));
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("LabBeam capture client - stage 1B screen preview + local H.264/FLV recording"));
+    parser.setApplicationDescription(QStringLiteral("LabBeam capture client - screen preview + H.264/AAC local FLV recording"));
     parser.addHelpOption();
     parser.addVersionOption();
 
@@ -67,6 +67,9 @@ int main(int argc, char* argv[])
     const QCommandLineOption noActivateOption(
         QStringLiteral("no-activate"),
         QStringLiteral("Show the window without activating it (does not steal foreground focus)."));
+    const QCommandLineOption noAudioOption(
+        QStringLiteral("no-audio"),
+        QStringLiteral("Disable microphone capture (video-only). Default: audio is attempted; if the mic fails, video still records."));
 
     parser.addOption(fpsOption);
     parser.addOption(noAutoStartOption);
@@ -75,11 +78,13 @@ int main(int argc, char* argv[])
     parser.addOption(durationOption);
     parser.addOption(headlessOption);
     parser.addOption(noActivateOption);
+    parser.addOption(noAudioOption);
     parser.process(app);
 
     labbeam::StartOptions options;
     options.autoStart = !parser.isSet(noAutoStartOption);
     options.noActivate = parser.isSet(noActivateOption);
+    options.audioEnabled = !parser.isSet(noAudioOption);
     if (parser.isSet(recordOption)) {
         options.recordPath = parser.value(recordOption).trimmed();
     }
@@ -148,7 +153,8 @@ int main(int argc, char* argv[])
         headless.fps = options.fps;
         headless.durationSeconds = durationSeconds;
         headless.outputPath = options.recordPath;
-        qInfo().noquote() << QStringLiteral("LabBeamCapture %1: headless run, output=%2 region=%3,%4 %5x%6 fps=%7 duration=%8s")
+        headless.audioEnabled = options.audioEnabled;
+        qInfo().noquote() << QStringLiteral("LabBeamCapture %1: headless run, output=%2 region=%3,%4 %5x%6 fps=%7 duration=%8s audio=%9")
                                  .arg(QStringLiteral(LABBEAM_VERSION))
                                  .arg(headless.outputPath)
                                  .arg(region.x())
@@ -156,7 +162,8 @@ int main(int argc, char* argv[])
                                  .arg(region.width())
                                  .arg(region.height())
                                  .arg(headless.fps)
-                                 .arg(headless.durationSeconds);
+                                 .arg(headless.durationSeconds)
+                                 .arg(headless.audioEnabled ? QStringLiteral("on") : QStringLiteral("off"));
         return labbeam::runHeadless(headless);
     }
 

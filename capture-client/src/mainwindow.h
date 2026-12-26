@@ -33,6 +33,7 @@ struct StartOptions {
     bool autoStart = true;
     QString recordPath; // optional pre-filled local FLV path (--record)
     bool noActivate = false; // show without stealing foreground focus (--no-activate)
+    bool audioEnabled = true; // --no-audio disables microphone capture
 };
 
 class MainWindow : public QMainWindow {
@@ -106,6 +107,7 @@ private:
     std::shared_ptr<LatestFrameSlot> previewSlot_;
     std::shared_ptr<FramePipelineHub> pipelineHub_;
     std::shared_ptr<MediaPipeline> activePipeline_;
+    bool audioEnabled_ = true;
     std::unique_ptr<ScreenCapturer> capturer_;
     QTimer previewTimer_;
     QTimer statsTimer_;
