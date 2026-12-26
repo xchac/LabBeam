@@ -478,6 +478,10 @@ bool MediaPipeline::Impl::start(QString* errorOut)
     if (!(formatCtx->oformat->flags & AVFMT_NOFILE)) {
         ret = avio_open(&formatCtx->pb, outputPathUtf8.constData(), AVIO_FLAG_WRITE);
         if (ret < 0) {
+            if (isRtmp) {
+                return fail(QStringLiteral("RTMP connect/publish failed for %1: %2 (check that MediaMTX is running and listening on the RTMP port)")
+                                .arg(config.outputUrl, ffError(ret)));
+            }
             return fail(QStringLiteral("Cannot open output %1: %2").arg(config.outputUrl, ffError(ret)));
         }
     }
