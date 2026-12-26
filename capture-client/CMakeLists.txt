@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(LabBeamCapture VERSION 0.3.0 LANGUAGES CXX)
+project(LabBeamCapture VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -110,6 +110,10 @@ qt_add_executable(LabBeamCapture WIN32
     src/headlessrunner.cpp
     src/logging.h
     src/logging.cpp
+    src/logtail.h
+    src/logtail.cpp
+    src/outputhistory.h
+    src/outputhistory.cpp
     ${LABBEAM_UI_SOURCES}
 )
 
@@ -184,3 +188,20 @@ else()
     target_compile_options(labbeam_ui_logic_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 add_test(NAME ui_logic_tests COMMAND labbeam_ui_logic_tests)
+
+# 阶段 1D 数据层单元测试：日志解析/尾随 + 输出历史 JSON 持久化，仅依赖 QtCore。
+add_executable(labbeam_state_tests
+    tests/test_state.cpp
+    src/logtail.cpp
+    src/logtail.h
+    src/outputhistory.cpp
+    src/outputhistory.h
+)
+target_include_directories(labbeam_state_tests PRIVATE src)
+target_link_libraries(labbeam_state_tests PRIVATE Qt6::Core)
+if(MSVC)
+    target_compile_options(labbeam_state_tests PRIVATE /utf-8 /W4)
+else()
+    target_compile_options(labbeam_state_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME state_tests COMMAND labbeam_state_tests)
