@@ -1,0 +1,24 @@
+# Build output
+/build/
+/capture-client/build/
+/capture-client/build-*/
+/cmake-build-*/
+CMakeUserPresets.json
+
+# Packaged deliverables (kept on disk, not in git)
+/dist/
+
+# Local tools installed for development (Go, MediaMTX, ...)
+/.tools/
+
+# IDE / local user files
+.vs/
+.vscode/
+.idea/
+*.user
+*.user.*
+*.autosave
+
+# Logs and temporary files
+*.log
+*.tmp
