@@ -96,8 +96,8 @@ qt_add_executable(LabBeamCapture WIN32
     src/framehub.h
     src/boundedqueue.h
     src/timelineclock.h
-    src/videopipeline.h
-    src/videopipeline.cpp
+    src/mediapipeline.h
+    src/mediapipeline.cpp
     src/headlessrunner.h
     src/headlessrunner.cpp
     src/logging.h

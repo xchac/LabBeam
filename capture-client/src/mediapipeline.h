@@ -10,7 +10,7 @@
 namespace labbeam {
 
 // Configuration for the stage 1B video pipeline (GDI frames -> H.264 -> FLV).
-struct VideoPipelineConfig {
+struct MediaPipelineConfig {
     QString outputPath;
 
     // Optional expected input size. When 0 it is taken from the first frame.
@@ -26,7 +26,7 @@ struct VideoPipelineConfig {
     std::size_t packetQueueCapacity = 32;
 };
 
-struct VideoPipelineStats {
+struct MediaPipelineStats {
     std::uint64_t rawFramesSubmitted = 0;
     std::uint64_t rawFramesDropped = 0;
     std::uint64_t framesEncoded = 0;
@@ -53,16 +53,16 @@ struct VideoPipelineStats {
 //   closes packet queue -> muxer drains remaining packets, writes the FLV
 //   trailer and closes the file. This keeps local recordings playable.
 //
-// A VideoPipeline instance is one-shot: create a new instance for each
+// A MediaPipeline instance is one-shot: create a new instance for each
 // recording session. The class is thread-safe for submitFrame()/stop() calls
 // from different threads (the capture path and the UI).
-class VideoPipeline {
+class MediaPipeline {
 public:
-    explicit VideoPipeline(VideoPipelineConfig config);
-    ~VideoPipeline();
+    explicit MediaPipeline(MediaPipelineConfig config);
+    ~MediaPipeline();
 
-    VideoPipeline(const VideoPipeline&) = delete;
-    VideoPipeline& operator=(const VideoPipeline&) = delete;
+    MediaPipeline(const MediaPipeline&) = delete;
+    MediaPipeline& operator=(const MediaPipeline&) = delete;
 
     // Opens the encoder and output file, then starts encoder/mux threads.
     // Returns false and sets *error (if non-null) on failure.
@@ -79,7 +79,7 @@ public:
     bool isRunning() const;
     bool hasFailed() const;
     QString lastError() const;
-    VideoPipelineStats stats() const;
+    MediaPipelineStats stats() const;
 
 private:
     struct Impl;

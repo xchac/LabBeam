@@ -1,4 +1,4 @@
-#include "videopipeline.h"
+#include "mediapipeline.h"
 
 #include "boundedqueue.h"
 #include "timelineclock.h"
@@ -115,15 +115,15 @@ FitGeometry fitGeometry(int inputWidth, int inputHeight, int outputWidth, int ou
 
 } // namespace
 
-struct VideoPipeline::Impl {
-    explicit Impl(VideoPipelineConfig cfg)
+struct MediaPipeline::Impl {
+    explicit Impl(MediaPipelineConfig cfg)
         : config(std::move(cfg))
         , rawQueue(config.rawQueueCapacity)
         , packetQueue(config.packetQueueCapacity)
     {
     }
 
-    VideoPipelineConfig config;
+    MediaPipelineConfig config;
     BoundedQueue<CaptureFramePtr> rawQueue;
     BoundedQueue<PacketPtr> packetQueue;
 
@@ -160,10 +160,10 @@ struct VideoPipeline::Impl {
     void freeMuxContext(bool writeTrailer, bool* trailerFailed = nullptr);
     void setError(const QString& message);
     QString lastError() const;
-    VideoPipelineStats snapshot() const;
+    MediaPipelineStats snapshot() const;
 };
 
-void VideoPipeline::Impl::setError(const QString& message)
+void MediaPipeline::Impl::setError(const QString& message)
 {
     std::lock_guard<std::mutex> lock(errorMutex);
     if (error.isEmpty()) {
@@ -172,20 +172,20 @@ void VideoPipeline::Impl::setError(const QString& message)
     failed.store(true, std::memory_order_release);
 }
 
-QString VideoPipeline::Impl::lastError() const
+QString MediaPipeline::Impl::lastError() const
 {
     std::lock_guard<std::mutex> lock(errorMutex);
     return error;
 }
 
-void VideoPipeline::Impl::freeEncoderContext()
+void MediaPipeline::Impl::freeEncoderContext()
 {
     if (encoderCtx) {
         avcodec_free_context(&encoderCtx);
     }
 }
 
-void VideoPipeline::Impl::freeMuxContext(bool writeTrailer, bool* trailerFailed)
+void MediaPipeline::Impl::freeMuxContext(bool writeTrailer, bool* trailerFailed)
 {
     if (formatCtx) {
         if (formatCtx->pb && writeTrailer) {
@@ -203,7 +203,7 @@ void VideoPipeline::Impl::freeMuxContext(bool writeTrailer, bool* trailerFailed)
     stream = nullptr;
 }
 
-bool VideoPipeline::Impl::start(QString* errorOut)
+bool MediaPipeline::Impl::start(QString* errorOut)
 {
     auto fail = [&](const QString& message) {
         setError(message);
@@ -218,7 +218,7 @@ bool VideoPipeline::Impl::start(QString* errorOut)
 
     if (started.exchange(true)) {
         if (errorOut) {
-            *errorOut = QStringLiteral("VideoPipeline can only be started once");
+            *errorOut = QStringLiteral("MediaPipeline can only be started once");
         }
         return false;
     }
@@ -370,7 +370,7 @@ bool VideoPipeline::Impl::start(QString* errorOut)
     return true;
 }
 
-void VideoPipeline::Impl::encoderMain()
+void MediaPipeline::Impl::encoderMain()
 {
     AVCodecContext* ctx = encoderCtx;
     encoderCtx = nullptr; // ownership moved to this thread
@@ -521,7 +521,7 @@ void VideoPipeline::Impl::encoderMain()
     avcodec_free_context(&ctx);
 }
 
-void VideoPipeline::Impl::muxMain()
+void MediaPipeline::Impl::muxMain()
 {
     AVFormatContext* context = formatCtx;
     formatCtx = nullptr; // ownership moved to this thread
@@ -563,7 +563,7 @@ void VideoPipeline::Impl::muxMain()
     endedAtNs.store(nowNs(), std::memory_order_relaxed);
 }
 
-void VideoPipeline::Impl::stop()
+void MediaPipeline::Impl::stop()
 {
     if (!started.load(std::memory_order_acquire)) {
         return;
@@ -585,9 +585,9 @@ void VideoPipeline::Impl::stop()
     }
 }
 
-VideoPipelineStats VideoPipeline::Impl::snapshot() const
+MediaPipelineStats MediaPipeline::Impl::snapshot() const
 {
-    VideoPipelineStats stats;
+    MediaPipelineStats stats;
     stats.rawFramesSubmitted = rawFramesSubmitted.load(std::memory_order_relaxed);
     stats.rawFramesDropped = rawQueue.dropped();
     stats.framesEncoded = framesEncoded.load(std::memory_order_relaxed);
@@ -609,22 +609,22 @@ VideoPipelineStats VideoPipeline::Impl::snapshot() const
     return stats;
 }
 
-VideoPipeline::VideoPipeline(VideoPipelineConfig config)
+MediaPipeline::MediaPipeline(MediaPipelineConfig config)
     : impl_(std::make_unique<Impl>(std::move(config)))
 {
 }
 
-VideoPipeline::~VideoPipeline()
+MediaPipeline::~MediaPipeline()
 {
     impl_->stop();
 }
 
-bool VideoPipeline::start(QString* error)
+bool MediaPipeline::start(QString* error)
 {
     return impl_->start(error);
 }
 
-bool VideoPipeline::submitFrame(const CaptureFramePtr& frame)
+bool MediaPipeline::submitFrame(const CaptureFramePtr& frame)
 {
     if (!impl_->started.load(std::memory_order_acquire)) {
         return false;
@@ -633,27 +633,27 @@ bool VideoPipeline::submitFrame(const CaptureFramePtr& frame)
     return impl_->rawQueue.pushDropOldest(frame);
 }
 
-void VideoPipeline::stop()
+void MediaPipeline::stop()
 {
     impl_->stop();
 }
 
-bool VideoPipeline::isRunning() const
+bool MediaPipeline::isRunning() const
 {
     return impl_->running.load(std::memory_order_acquire);
 }
 
-bool VideoPipeline::hasFailed() const
+bool MediaPipeline::hasFailed() const
 {
     return impl_->failed.load(std::memory_order_acquire);
 }
 
-QString VideoPipeline::lastError() const
+QString MediaPipeline::lastError() const
 {
     return impl_->lastError();
 }
 
-VideoPipelineStats VideoPipeline::stats() const
+MediaPipelineStats MediaPipeline::stats() const
 {
     return impl_->snapshot();
 }

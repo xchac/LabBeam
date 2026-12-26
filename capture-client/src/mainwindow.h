@@ -23,7 +23,7 @@ class LatestFrameSlot;
 class PreviewWidget;
 class RegionSelector;
 class ScreenCapturer;
-class VideoPipeline;
+class MediaPipeline;
 
 // Initial state parsed from the command line. Region is in physical pixels.
 struct StartOptions {
@@ -105,7 +105,7 @@ private:
     RegionSelector* regionSelector_ = nullptr;
     std::shared_ptr<LatestFrameSlot> previewSlot_;
     std::shared_ptr<FramePipelineHub> pipelineHub_;
-    std::shared_ptr<VideoPipeline> activePipeline_;
+    std::shared_ptr<MediaPipeline> activePipeline_;
     std::unique_ptr<ScreenCapturer> capturer_;
     QTimer previewTimer_;
     QTimer statsTimer_;

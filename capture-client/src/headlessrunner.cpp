@@ -1,7 +1,7 @@
 #include "headlessrunner.h"
 
 #include "screencapturer.h"
-#include "videopipeline.h"
+#include "mediapipeline.h"
 
 #include <QDebug>
 #include <QFileInfo>
@@ -36,7 +36,7 @@ int runHeadless(const HeadlessOptions& options)
         return 2;
     }
 
-    VideoPipelineConfig config;
+    MediaPipelineConfig config;
     config.outputPath = options.outputPath;
     config.inputWidth = options.region.width();
     config.inputHeight = options.region.height();
@@ -45,7 +45,7 @@ int runHeadless(const HeadlessOptions& options)
     config.fps = options.fps;
     config.bitrateKbps = options.bitrateKbps;
 
-    auto pipeline = std::make_shared<VideoPipeline>(config);
+    auto pipeline = std::make_shared<MediaPipeline>(config);
     QString error;
     if (!pipeline->start(&error)) {
         qCritical().noquote() << "Failed to start video pipeline:" << error;
@@ -86,7 +86,7 @@ int runHeadless(const HeadlessOptions& options)
         if (second > lastLoggedSecond) {
             lastLoggedSecond = second;
             const CaptureStats captureStats = capturer.snapshot();
-            const VideoPipelineStats videoStats = pipeline->stats();
+            const MediaPipelineStats videoStats = pipeline->stats();
             qInfo().noquote() << QStringLiteral("headless stats elapsed=%1s capture_fps=%2 frames_encoded=%3 packets_written=%4 raw_dropped=%5 packet_dropped=%6 bytes=%7")
                                      .arg(second)
                                      .arg(captureStats.averageFps, 0, 'f', 2)
@@ -112,7 +112,7 @@ int runHeadless(const HeadlessOptions& options)
     pipeline->stop();
 
     const CaptureStats captureStats = capturer.snapshot();
-    const VideoPipelineStats videoStats = pipeline->stats();
+    const MediaPipelineStats videoStats = pipeline->stats();
     const QString pipelineError = pipeline->lastError();
     const QFileInfo fileInfo(options.outputPath);
     const qint64 fileSize = fileInfo.exists() ? fileInfo.size() : -1;

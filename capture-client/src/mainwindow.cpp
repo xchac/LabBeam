@@ -6,7 +6,7 @@
 #include "previewwidget.h"
 #include "regionselector.h"
 #include "screencapturer.h"
-#include "videopipeline.h"
+#include "mediapipeline.h"
 
 #include <QCloseEvent>
 #include <QComboBox>
@@ -907,7 +907,7 @@ void MainWindow::startRecording()
         return;
     }
 
-    VideoPipelineConfig config;
+    MediaPipelineConfig config;
     config.outputPath = outputPath;
     config.inputWidth = region.width();
     config.inputHeight = region.height();
@@ -918,7 +918,7 @@ void MainWindow::startRecording()
     config.rawQueueCapacity = 8;
     config.packetQueueCapacity = 32;
 
-    auto pipeline = std::make_shared<VideoPipeline>(config);
+    auto pipeline = std::make_shared<MediaPipeline>(config);
     QString error;
     if (!pipeline->start(&error)) {
         qWarning().noquote() << "Failed to start local recording pipeline:" << error;
@@ -970,7 +970,7 @@ void MainWindow::stopRecording(bool dueToPreviewStop)
     pipelineHub_->setPipeline(nullptr);
     pipeline->stop();
 
-    const VideoPipelineStats finalStats = pipeline->stats();
+    const MediaPipelineStats finalStats = pipeline->stats();
     const QString error = pipeline->lastError();
     const qint64 fileSize = QFileInfo(finalStats.outputPath).exists() ? QFileInfo(finalStats.outputPath).size() : -1;
     const std::uint64_t dropped = finalStats.rawFramesDropped + finalStats.packetsDropped;
@@ -1032,7 +1032,7 @@ void MainWindow::updateRecordingStatus()
     if (!activePipeline_ || !recordStatus_) {
         return;
     }
-    const VideoPipelineStats stats = activePipeline_->stats();
+    const MediaPipelineStats stats = activePipeline_->stats();
     const std::uint64_t dropped = stats.rawFramesDropped + stats.packetsDropped;
     recordStatus_->setText(QStringLiteral("录制中 · 编码 %1 帧 · 丢 %2").arg(stats.framesEncoded).arg(dropped));
 }
@@ -1105,7 +1105,7 @@ void MainWindow::logStats()
                              .arg(stats.elapsedSeconds, 0, 'f', 1);
 
     if (activePipeline_) {
-        const VideoPipelineStats recording = activePipeline_->stats();
+        const MediaPipelineStats recording = activePipeline_->stats();
         qInfo().noquote() << QStringLiteral("recording stats encoded=%1 packets_written=%2 raw_dropped=%3 packet_dropped=%4 payload_bytes=%5 elapsed=%6s")
                                  .arg(recording.framesEncoded)
                                  .arg(recording.packetsWritten)

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "capturetypes.h"
-#include "videopipeline.h"
+#include "mediapipeline.h"
 
 #include <memory>
 #include <mutex>
@@ -13,7 +13,7 @@ namespace labbeam {
 // lifetime; the UI may attach/detach a pipeline at any time.
 class FramePipelineHub {
 public:
-    void setPipeline(std::shared_ptr<VideoPipeline> pipeline)
+    void setPipeline(std::shared_ptr<MediaPipeline> pipeline)
     {
         std::lock_guard<std::mutex> lock(mutex_);
         pipeline_ = std::move(pipeline);
@@ -21,7 +21,7 @@ public:
 
     void submit(const CaptureFramePtr& frame)
     {
-        std::shared_ptr<VideoPipeline> pipeline;
+        std::shared_ptr<MediaPipeline> pipeline;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             pipeline = pipeline_;
@@ -31,7 +31,7 @@ public:
         }
     }
 
-    std::shared_ptr<VideoPipeline> current() const
+    std::shared_ptr<MediaPipeline> current() const
     {
         std::lock_guard<std::mutex> lock(mutex_);
         return pipeline_;
@@ -39,7 +39,7 @@ public:
 
 private:
     mutable std::mutex mutex_;
-    std::shared_ptr<VideoPipeline> pipeline_;
+    std::shared_ptr<MediaPipeline> pipeline_;
 };
 
 } // namespace labbeam
