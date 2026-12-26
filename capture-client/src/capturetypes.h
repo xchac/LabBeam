@@ -32,8 +32,10 @@ struct CaptureStats {
 };
 
 // One raw desktop frame. image is QImage::Format_RGB32, top-down.
-// capturedAt is taken after the pixels have been copied and is the timestamp
-// that stage 1B will turn into the real-time video PTS.
+// capturedAt is taken at the start of the grab (when the screen content is
+// sampled). Stage 1B turns it into the real-time video PTS; using the sample
+// time instead of the completion time avoids adding grab-duration jitter to
+// the timeline.
 struct CaptureFrame {
     QImage image;
     std::chrono::steady_clock::time_point capturedAt;

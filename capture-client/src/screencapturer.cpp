@@ -325,18 +325,20 @@ void ScreenCapturer::threadMain(CaptureConfig config, FrameCallback onFrame)
         QImage image;
         QString grabError;
         const bool ok = grabber.grab(image, &grabError);
-        const auto capturedAt = Clock::now();
+        const auto completedAt = Clock::now();
 
         if (ok) {
             consecutiveFailures = 0;
             const std::uint64_t sequence = frames_.fetch_add(1, std::memory_order_relaxed) + 1;
             captureTimeNs_.fetch_add(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(capturedAt - frameStart).count(),
+                std::chrono::duration_cast<std::chrono::nanoseconds>(completedAt - frameStart).count(),
                 std::memory_order_relaxed);
 
             auto frame = std::make_shared<CaptureFrame>();
             frame->image = std::move(image);
-            frame->capturedAt = capturedAt;
+            // PTS follows the sampling instant; grab duration stays in the
+            // capture-time statistic and does not stretch the timeline.
+            frame->capturedAt = frameStart;
             frame->sequence = sequence;
 
             if (onFrame) {
