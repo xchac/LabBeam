@@ -38,7 +38,7 @@ int main(int argc, char* argv[])
 
     const QCommandLineOption fpsOption(
         QStringLiteral("fps"),
-        QStringLiteral("Target capture rate in frames per second (1-60). Default: 30."),
+        QStringLiteral("Target capture rate in frames per second: 30, 60, or 120. Default: 30."),
         QStringLiteral("fps"),
         QStringLiteral("30"));
     const QCommandLineOption noAutoStartOption(
@@ -59,10 +59,12 @@ int main(int argc, char* argv[])
 
     bool fpsOk = false;
     const int parsedFps = parser.value(fpsOption).toInt(&fpsOk);
-    if (fpsOk && parsedFps >= 1 && parsedFps <= 60) {
+    const bool fpsAllowed = parsedFps == 30 || parsedFps == 60 || parsedFps == 120;
+    if (fpsOk && fpsAllowed) {
         options.fps = parsedFps;
     } else {
-        qWarning().noquote() << "Invalid --fps value, falling back to 30:" << parser.value(fpsOption);
+        qWarning().noquote() << "Invalid --fps value (expected 30, 60, or 120), falling back to 30:"
+                             << parser.value(fpsOption);
         options.fps = 30;
     }
 

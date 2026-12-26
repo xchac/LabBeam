@@ -8,11 +8,11 @@
 #include <memory>
 
 class QCloseEvent;
+class QComboBox;
 class QLabel;
 class QPushButton;
 class QRadioButton;
 class QScreen;
-class QSpinBox;
 
 namespace labbeam {
 
@@ -57,9 +57,10 @@ private:
     void applyRunningState(bool running);
     void beginRegionSelection();
     void updateRegionLabel();
+    void updateStats(const CaptureStats& stats);
     QRect currentPhysicalRegion() const;
     QRect toPhysicalRegion(const QRect& localLogicalRect) const;
-    QString formatStats(const CaptureStats& stats) const;
+    int currentFps() const;
     void showError(const QString& title, const QString& message);
 
     QScreen* screen_ = nullptr;
@@ -70,10 +71,18 @@ private:
     QRadioButton* regionRadio_ = nullptr;
     QPushButton* selectRegionButton_ = nullptr;
     QLabel* regionLabel_ = nullptr;
-    QSpinBox* fpsSpin_ = nullptr;
+    QComboBox* fpsCombo_ = nullptr;
     QPushButton* startStopButton_ = nullptr;
     PreviewWidget* preview_ = nullptr;
-    QLabel* statsLabel_ = nullptr;
+
+    QLabel* liveBadge_ = nullptr;
+    QLabel* statusValue_ = nullptr;
+    QLabel* targetValue_ = nullptr;
+    QLabel* measuredValue_ = nullptr;
+    QLabel* captureValue_ = nullptr;
+    QLabel* framesValue_ = nullptr;
+    QLabel* failuresValue_ = nullptr;
+    QLabel* sizeValue_ = nullptr;
     QLabel* logPathLabel_ = nullptr;
 
     RegionSelector* regionSelector_ = nullptr;

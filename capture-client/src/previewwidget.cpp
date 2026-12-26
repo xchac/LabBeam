@@ -54,7 +54,7 @@ void PreviewWidget::paintEvent(QPaintEvent* event)
         placeholderFont.setPointSize(12);
         painter.setFont(placeholderFont);
         painter.drawText(content, Qt::AlignCenter,
-                         QStringLiteral("等待屏幕画面…\n点击“开始预览”开始采集（默认启动后会自动开始）"));
+                         QStringLiteral("等待屏幕画面…\n选择采集范围与帧率后，点击“开始预览”"));
         return;
     }
 

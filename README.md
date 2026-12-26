@@ -16,17 +16,22 @@
 - 双击 **`启动采集预览.cmd`** 或 **`LabBeamCapture.exe`**（压缩包：[LabBeamCapture-0.1.0-stage1a.zip](dist/LabBeamCapture-0.1.0-stage1a.zip)）；
 - 应用启动后会自动抓取主屏并显示实时预览，右下角显示日志路径；
 - 点击「停止预览」停止；选择「选定区域」或「框选区域…」可拖动鼠标选区，Esc 取消；
-- 目标帧率可调（1–60 fps，停止状态修改后重新开始）。
+- 目标帧率下拉选择 **30 / 60 / 120 fps**（默认 30；停止状态下修改后重新开始）。
 
 > 包内已带 Qt 和 MinGW 运行库，不需要安装 Qt，也不需要打开 Qt Creator。
 > 不需要 `.tools/` 或 Go/MediaMTX（这些是后续阶段的依赖）。
 
 ### 方式二：Qt Creator 里运行
 
-1. Qt Creator → 打开文件或项目 → 选择 `F:\Code\LabBeam\capture-client\CMakeLists.txt`（或直接打开 `capture-client` 目录）；
-2. 首次选择 Kit：**Desktop Qt 6.11.1 MinGW 64-bit**（本机 Qt Creator 已检测到该 Kit）；
-3. 若它询问构建目录，选一个新的目录（避免与命令行 `capture-client/build` 的 Ninja 缓存冲突）；
-4. 点击运行（Ctrl+R）。应用会自动显示采集预览。
+**这台机器已配置好**：项目已选择 Kit `Desktop Qt 6.11.1 MinGW 64-bit`，Debug/Release 都构建并运行过；Qt Creator 当前保持在 **Release** 配置。直接点绿色运行（Ctrl+R）即可，它会重新构建并启动新版本。
+
+- **请用 Release 配置**（左下角显示 Release）：Debug 全屏约 12.7 fps，Release 约 29 fps；Release 才适合看真实性能。
+- 换机器/重新克隆后首次配置：
+  1. 打开 `capture-client/CMakeLists.txt`（或 `capture-client` 目录）；
+  2. 选择 Kit `Desktop Qt 6.11.1 MinGW 64-bit`；
+  3. 在底部“项目”模式 → 配置项目里确认 Debug/Release 构建目录后点击 **Configure Project**；
+  4. 左下角切到 Release，点击运行。
+- 项目配置保存在本机 `capture-client/.qtcreator/CMakeLists.txt.user`（git 忽略）；构建目录在 `capture-client/build/Desktop_Qt_6_11_1_MinGW_64_bit_*`，不与命令行 Ninja 构建混用。
 
 阶段 1A 只依赖 Qt 6 Widgets，不要求 FFmpeg；编码阶段会在 CMake 中加 FFmpeg。
 
@@ -46,19 +51,25 @@ pwsh -File scripts/package-capture.ps1
 
 | 检查项 | 结果 |
 |---|---|
+| 你的手测 | 启动包/预览、停止与开始、区域遮罩、修改帧率：**通过**（2026-12-27） |
+| Qt Creator | 已配置并实测 Debug/Release 构建运行；Release 全屏目标 30 fps：**平均 29.14 fps，337 帧，失败 0**（11.56 s） |
 | 构建 | Qt 6.11.1 MinGW / GCC 13.1.0 / CMake 3.30.5 / Ninja 1.12.1，构建成功 |
-| 启动与预览 | 自动预览主屏；打包目录独立运行 33.38 s 稳定；构建目录运行 93.27 s 稳定 |
-| 主屏全屏 2560×1440，目标 30 fps | **平均 27.29 fps，平均抓屏 30.99 ms/帧，2545 帧，失败 0**（93.27 s 运行） |
-| 区域 1000×700，目标 30 fps | **平均 29.99 fps，平均抓屏 10.35 ms/帧，694 帧，失败 0**（23.14 s 运行） |
-| 正常关闭 | 多次 WM_CLOSE 关闭后日志记录 `Preview stopped`、退出码 0 |
+| 启动与预览 | 自动预览主屏；打包目录独立运行 33.38 s；构建目录运行 93.27 s |
+| 主屏全屏 2560×1440，目标 30 fps | 平均 27.29 fps，平均抓屏 30.99 ms/帧，2545 帧，失败 0（93.27 s） |
+| 区域 1000×700，目标 30 fps | 平均 29.99 fps，平均抓屏 10.35 ms/帧，694 帧，失败 0（23.14 s） |
+| 区域 1000×700，下拉 60 fps | **平均 58.08 fps，平均抓屏 8.46 ms/帧，528 帧，失败 0**（9.09 s） |
+| 区域 1000×700，下拉 120 fps | **平均 89.67 fps，平均抓屏 9.97 ms/帧，2315 帧，失败 0**（25.82 s） |
+| 正常关闭 | 多次关闭后日志记录 `Preview stopped`、退出码 0 |
 | 编码/推流/音频 | 尚未实现，未测试 |
 
-以上为单次本机实测，测试条件与原始日志摘录见 [docs/acceptance/phase-1a.md](docs/acceptance/phase-1a.md)。**不是产品指标承诺**。
+以上为本机单次实测；120 fps 目标下实测约 89.7 fps，未达到目标，界面/日志显示真实值。测试条件与原始日志摘录见 [docs/acceptance/phase-1a.md](docs/acceptance/phase-1a.md)。**不是产品指标承诺**。
+
+![阶段 1A 界面（停止状态，30/60/120 下拉与指标卡）](docs/acceptance/phase-1a-ui.png)
 
 ### ⚠️ 本机实测发现的环境问题
 
 **GamePP（游戏加加）覆盖层会向本应用注入 `GPP64.dll` 并偶发 APPCRASH**（Windows 事件日志 2026-12-27 02:39 的记录显示出错模块为 `GPP64.dll`）。表现为窗口启动 1–2 秒后消失，日志停在 `Preview started` 附近。  
-同一份程序在其他启动中稳定运行 93 s / 33 s / 23 s。**如果你双击后窗口很快消失，请先退出 GamePP 或关闭其覆盖层再启动**；如果仍复现，请把 `%LOCALAPPDATA%\LabBeam\LabBeamCapture\capture.log` 和现象发我，我们继续定位。详细记录见验收文档。
+同一份程序在其他启动中稳定运行 93 s / 33 s / 23 s，你的手测和 Qt Creator Release 运行也正常。**如果你启动后窗口很快消失，请先退出 GamePP 或关闭其覆盖层再试**；如果仍复现，请把 `C:\Users\xcx\AppData\LocalLow\LabBeam\LabBeamCapture\capture.log` 和现象发我，我们继续定位。详细记录见验收文档。
 
 ## 目标架构（阶段 4 完成态）
 

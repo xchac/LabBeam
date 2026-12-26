@@ -7,9 +7,9 @@
 #include "screencapturer.h"
 
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QDebug>
-#include <QFontDatabase>
-#include <QGroupBox>
+#include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -18,7 +18,6 @@
 #include <QRadioButton>
 #include <QScreen>
 #include <QSignalBlocker>
-#include <QSpinBox>
 #include <QStatusBar>
 #include <QStyle>
 #include <QVBoxLayout>
@@ -31,51 +30,90 @@ namespace {
 
 constexpr int kMinRegionSize = 16;
 
+void setBoolStyleProperty(QWidget* widget, const char* name, bool value)
+{
+    if (!widget || widget->property(name).toBool() == value) {
+        return;
+    }
+    widget->setProperty(name, value);
+    if (QStyle* style = widget->style()) {
+        style->unpolish(widget);
+        style->polish(widget);
+    }
+}
+
 const char* kStyleSheet = R"(
 QMainWindow, QWidget#centralWidget {
     background: #eef2f7;
 }
 QLabel#titleLabel {
     color: #0f172a;
-    font-size: 20px;
+    font-size: 24px;
     font-weight: 700;
 }
 QLabel#subtitleLabel {
     color: #64748b;
     font-size: 11px;
 }
-QGroupBox {
+QLabel#stageBadge {
+    background: #e0ecff;
+    color: #1d4ed8;
+    border-radius: 11px;
+    padding: 5px 12px;
+    font-size: 11px;
+    font-weight: 700;
+}
+QFrame#card {
     background: #ffffff;
-    border: 1px solid #dbe3ee;
-    border-radius: 10px;
-    margin-top: 12px;
-    padding-top: 6px;
+    border: 1px solid #dfe6f0;
+    border-radius: 12px;
+}
+QLabel#sectionTitle {
+    color: #0f172a;
+    font-size: 13px;
+    font-weight: 700;
+}
+QLabel#fieldLabel {
+    color: #475569;
+    font-size: 12px;
     font-weight: 600;
-    color: #1e293b;
-}
-QGroupBox::title {
-    subcontrol-origin: margin;
-    subcontrol-position: top left;
-    left: 14px;
-    padding: 0 6px;
-    background: #eef2f7;
-    color: #334155;
-}
-QRadioButton, QGroupBox QLabel {
-    color: #334155;
-    font-weight: 400;
 }
 QLabel#regionLabel {
     color: #475569;
-    padding-left: 4px;
+    font-size: 12px;
 }
-QLabel#statsLabel {
+QLabel#hintLabel {
+    color: #94a3b8;
+    font-size: 11px;
+}
+QRadioButton {
     color: #334155;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 6px;
-    padding: 7px 10px;
-    font-weight: 400;
+    spacing: 6px;
+}
+QRadioButton:disabled {
+    color: #94a3b8;
+}
+QComboBox {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    padding: 5px 10px;
+    min-height: 24px;
+    color: #334155;
+}
+QComboBox:hover {
+    border-color: #94a3b8;
+}
+QComboBox:disabled {
+    background: #f1f5f9;
+    color: #94a3b8;
+}
+QComboBox QAbstractItemView {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    outline: 0;
+    selection-background-color: #dbeafe;
+    selection-color: #0f172a;
 }
 QPushButton {
     background: #ffffff;
@@ -115,17 +153,43 @@ QPushButton#primaryButton:pressed {
 QPushButton#primaryButton:disabled {
     background: #9bb8e8;
 }
-QSpinBox {
-    background: #ffffff;
-    border: 1px solid #cbd5e1;
-    border-radius: 6px;
-    padding: 4px 6px;
-    color: #334155;
-    min-height: 24px;
+QFrame#divider {
+    background: #e2e8f0;
+    border: none;
+    min-width: 1px;
+    max-width: 1px;
 }
-QSpinBox:disabled {
-    background: #f1f5f9;
-    color: #94a3b8;
+QFrame#metricCard {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 9px;
+}
+QLabel#metricCaption {
+    color: #64748b;
+    font-size: 10px;
+}
+QLabel#metricValue {
+    color: #0f172a;
+    font-size: 15px;
+    font-weight: 600;
+}
+QLabel#metricValue[live="true"] {
+    color: #15803d;
+}
+QLabel#metricValue[warn="true"] {
+    color: #b45309;
+}
+QLabel#liveBadge {
+    background: #e2e8f0;
+    color: #64748b;
+    border-radius: 10px;
+    padding: 3px 10px;
+    font-size: 10px;
+    font-weight: 700;
+}
+QLabel#liveBadge[live="true"] {
+    background: #dcfce7;
+    color: #15803d;
 }
 QStatusBar {
     background: #eef2f7;
@@ -207,52 +271,84 @@ void MainWindow::buildUi()
     central->setObjectName(QStringLiteral("centralWidget"));
 
     auto* root = new QVBoxLayout(central);
-    root->setContentsMargins(18, 14, 18, 10);
-    root->setSpacing(10);
+    root->setContentsMargins(20, 16, 20, 12);
+    root->setSpacing(14);
 
+    // ------------------------------------------------------------------ header
     auto* titleLabel = new QLabel(QStringLiteral("LabBeam · 屏幕采集预览"), central);
     titleLabel->setObjectName(QStringLiteral("titleLabel"));
     auto* subtitleLabel = new QLabel(
-        QStringLiteral("阶段 1A  ·  自研 Win32 GDI 采集线程  ·  最新帧槽预览  ·  H.264/AAC 编码与 RTMP 推流将在下一阶段接入"),
+        QStringLiteral("GDI 独立采集线程  ·  最新帧槽预览  ·  H.264/AAC 编码与 RTMP 推流将在下一阶段接入"),
         central);
     subtitleLabel->setObjectName(QStringLiteral("subtitleLabel"));
 
-    auto* header = new QVBoxLayout();
-    header->setSpacing(2);
-    header->addWidget(titleLabel);
-    header->addWidget(subtitleLabel);
-    root->addLayout(header);
+    auto* titleColumn = new QVBoxLayout();
+    titleColumn->setSpacing(3);
+    titleColumn->addWidget(titleLabel);
+    titleColumn->addWidget(subtitleLabel);
 
-    auto* settingsGroup = new QGroupBox(QStringLiteral("采集设置"), central);
-    auto* controls = new QHBoxLayout(settingsGroup);
-    controls->setContentsMargins(14, 20, 14, 12);
+    auto* stageBadge = new QLabel(QStringLiteral("阶段 1A  ·  本地预览"), central);
+    stageBadge->setObjectName(QStringLiteral("stageBadge"));
+    stageBadge->setAlignment(Qt::AlignCenter);
+    stageBadge->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+
+    auto* headerRow = new QHBoxLayout();
+    headerRow->addLayout(titleColumn);
+    headerRow->addStretch(1);
+    headerRow->addWidget(stageBadge, 0, Qt::AlignTop);
+    root->addLayout(headerRow);
+
+    // ------------------------------------------------------------ settings card
+    auto* settingsCard = new QFrame(central);
+    settingsCard->setObjectName(QStringLiteral("card"));
+    auto* settingsLayout = new QVBoxLayout(settingsCard);
+    settingsLayout->setContentsMargins(16, 12, 16, 14);
+    settingsLayout->setSpacing(10);
+
+    auto* settingsHeader = new QHBoxLayout();
+    auto* settingsTitle = new QLabel(QStringLiteral("采集设置"), settingsCard);
+    settingsTitle->setObjectName(QStringLiteral("sectionTitle"));
+    auto* settingsHint = new QLabel(QStringLiteral("采集、预览与后续编码队列彼此解耦"), settingsCard);
+    settingsHint->setObjectName(QStringLiteral("hintLabel"));
+    settingsHeader->addWidget(settingsTitle);
+    settingsHeader->addStretch(1);
+    settingsHeader->addWidget(settingsHint);
+    settingsLayout->addLayout(settingsHeader);
+
+    auto* controls = new QHBoxLayout();
     controls->setSpacing(10);
 
-    auto* sourceLabel = new QLabel(QStringLiteral("采集范围"), settingsGroup);
-    fullScreenRadio_ = new QRadioButton(QStringLiteral("主屏全屏"), settingsGroup);
+    auto* sourceLabel = new QLabel(QStringLiteral("采集范围"), settingsCard);
+    sourceLabel->setObjectName(QStringLiteral("fieldLabel"));
+    fullScreenRadio_ = new QRadioButton(QStringLiteral("主屏全屏"), settingsCard);
     fullScreenRadio_->setChecked(true);
     fullScreenRadio_->setToolTip(QStringLiteral("采集主屏全部像素（物理分辨率）"));
-    regionRadio_ = new QRadioButton(QStringLiteral("选定区域"), settingsGroup);
+    regionRadio_ = new QRadioButton(QStringLiteral("选定区域"), settingsCard);
     regionRadio_->setToolTip(QStringLiteral("在主屏上拖拽框选一个区域"));
-    selectRegionButton_ = new QPushButton(QStringLiteral("框选区域…"), settingsGroup);
-    selectRegionButton_->setToolTip(QStringLiteral("暂时停止预览并打开区域选择遮罩（Esc 取消）"));
-    regionLabel_ = new QLabel(settingsGroup);
+    selectRegionButton_ = new QPushButton(QStringLiteral("框选区域…"), settingsCard);
+    selectRegionButton_->setToolTip(QStringLiteral("重新框选区域并自动开始预览（Esc 取消）"));
+    regionLabel_ = new QLabel(settingsCard);
     regionLabel_->setObjectName(QStringLiteral("regionLabel"));
-    regionLabel_->setMinimumWidth(210);
+    regionLabel_->setMinimumWidth(200);
 
-    auto* fpsLabel = new QLabel(QStringLiteral("目标帧率"), settingsGroup);
-    fpsSpin_ = new QSpinBox(settingsGroup);
-    fpsSpin_->setRange(1, 60);
-    fpsSpin_->setValue(30);
-    fpsSpin_->setSuffix(QStringLiteral(" fps"));
-    fpsSpin_->setFixedWidth(92);
-    fpsSpin_->setToolTip(QStringLiteral("采集节拍的目标帧率；实际帧率以统计栏/日志为准"));
+    auto* divider = new QFrame(settingsCard);
+    divider->setObjectName(QStringLiteral("divider"));
+    divider->setFixedSize(1, 26);
 
-    startStopButton_ = new QPushButton(QStringLiteral("开始预览"), settingsGroup);
+    auto* fpsLabel = new QLabel(QStringLiteral("目标帧率"), settingsCard);
+    fpsLabel->setObjectName(QStringLiteral("fieldLabel"));
+    fpsCombo_ = new QComboBox(settingsCard);
+    fpsCombo_->addItem(QStringLiteral("30 fps"), 30);
+    fpsCombo_->addItem(QStringLiteral("60 fps"), 60);
+    fpsCombo_->addItem(QStringLiteral("120 fps"), 120);
+    fpsCombo_->setFixedWidth(108);
+    fpsCombo_->setToolTip(QStringLiteral("采集节拍的目标帧率：30 / 60 / 120 fps；实际帧率以实测值为准"));
+
+    startStopButton_ = new QPushButton(QStringLiteral("开始预览"), settingsCard);
     startStopButton_->setObjectName(QStringLiteral("primaryButton"));
     startStopButton_->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
     startStopButton_->setIconSize(QSize(16, 16));
-    startStopButton_->setMinimumWidth(126);
+    startStopButton_->setMinimumWidth(136);
     startStopButton_->setCursor(Qt::PointingHandCursor);
     startStopButton_->setToolTip(QStringLiteral("开始或停止本地预览"));
 
@@ -261,29 +357,70 @@ void MainWindow::buildUi()
     controls->addWidget(regionRadio_);
     controls->addWidget(selectRegionButton_);
     controls->addWidget(regionLabel_);
-    controls->addStretch(1);
+    controls->addSpacing(4);
+    controls->addWidget(divider);
+    controls->addSpacing(4);
     controls->addWidget(fpsLabel);
-    controls->addWidget(fpsSpin_);
-    controls->addSpacing(6);
+    controls->addWidget(fpsCombo_);
+    controls->addStretch(1);
     controls->addWidget(startStopButton_);
+    settingsLayout->addLayout(controls);
 
-    auto* previewGroup = new QGroupBox(QStringLiteral("实时预览"), central);
-    auto* previewLayout = new QVBoxLayout(previewGroup);
-    previewLayout->setContentsMargins(14, 20, 14, 14);
+    // ------------------------------------------------------------- preview card
+    auto* previewCard = new QFrame(central);
+    previewCard->setObjectName(QStringLiteral("card"));
+    auto* previewLayout = new QVBoxLayout(previewCard);
+    previewLayout->setContentsMargins(16, 12, 16, 16);
     previewLayout->setSpacing(10);
 
-    preview_ = new PreviewWidget(previewGroup);
+    auto* previewHeader = new QHBoxLayout();
+    auto* previewTitle = new QLabel(QStringLiteral("实时预览"), previewCard);
+    previewTitle->setObjectName(QStringLiteral("sectionTitle"));
+    auto* previewHint = new QLabel(QStringLiteral("GDI  ·  独立采集线程  ·  最新帧槽"), previewCard);
+    previewHint->setObjectName(QStringLiteral("hintLabel"));
+    liveBadge_ = new QLabel(QStringLiteral("IDLE"), previewCard);
+    liveBadge_->setObjectName(QStringLiteral("liveBadge"));
+    liveBadge_->setAlignment(Qt::AlignCenter);
+    previewHeader->addWidget(previewTitle);
+    previewHeader->addSpacing(8);
+    previewHeader->addWidget(previewHint);
+    previewHeader->addStretch(1);
+    previewHeader->addWidget(liveBadge_);
+    previewLayout->addLayout(previewHeader);
+
+    preview_ = new PreviewWidget(previewCard);
     previewLayout->addWidget(preview_, 1);
 
-    statsLabel_ = new QLabel(previewGroup);
-    statsLabel_->setObjectName(QStringLiteral("statsLabel"));
-    statsLabel_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    statsLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    statsLabel_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    previewLayout->addWidget(statsLabel_);
+    auto makeMetricCard = [previewCard](const QString& caption, QLabel*& valueLabel) {
+        auto* card = new QFrame(previewCard);
+        card->setObjectName(QStringLiteral("metricCard"));
+        auto* layout = new QVBoxLayout(card);
+        layout->setContentsMargins(12, 8, 12, 9);
+        layout->setSpacing(1);
 
-    root->addWidget(settingsGroup);
-    root->addWidget(previewGroup, 1);
+        auto* captionLabel = new QLabel(caption, card);
+        captionLabel->setObjectName(QStringLiteral("metricCaption"));
+        valueLabel = new QLabel(QStringLiteral("—"), card);
+        valueLabel->setObjectName(QStringLiteral("metricValue"));
+        valueLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        layout->addWidget(captionLabel);
+        layout->addWidget(valueLabel);
+        return card;
+    };
+
+    auto* metrics = new QHBoxLayout();
+    metrics->setSpacing(8);
+    metrics->addWidget(makeMetricCard(QStringLiteral("状态"), statusValue_), 1);
+    metrics->addWidget(makeMetricCard(QStringLiteral("目标帧率"), targetValue_), 1);
+    metrics->addWidget(makeMetricCard(QStringLiteral("实测帧率"), measuredValue_), 1);
+    metrics->addWidget(makeMetricCard(QStringLiteral("平均抓屏"), captureValue_), 1);
+    metrics->addWidget(makeMetricCard(QStringLiteral("已抓帧数"), framesValue_), 1);
+    metrics->addWidget(makeMetricCard(QStringLiteral("失败"), failuresValue_), 1);
+    metrics->addWidget(makeMetricCard(QStringLiteral("分辨率"), sizeValue_), 1);
+    previewLayout->addLayout(metrics);
+
+    root->addWidget(settingsCard);
+    root->addWidget(previewCard, 1);
     setCentralWidget(central);
 
     connect(startStopButton_, &QPushButton::clicked, this, &MainWindow::togglePreview);
@@ -292,11 +429,14 @@ void MainWindow::buildUi()
     connect(fullScreenRadio_, &QRadioButton::toggled, this, [this](bool checked) {
         if (checked) {
             updateRegionLabel();
+            if (!running_) {
+                updateStats(CaptureStats{}); // clear last-run numbers when the source changes
+            }
         }
     });
-    connect(fpsSpin_, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) {
+    connect(fpsCombo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
         if (!running_) {
-            refreshStats();
+            updateStats(CaptureStats{}); // don't show old fps numbers under a new target
         }
     });
 
@@ -313,8 +453,8 @@ void MainWindow::buildUi()
     statusBar()->setSizeGripEnabled(true);
     statusBar()->addPermanentWidget(logPathLabel_);
 
-    resize(1160, 860);
-    setMinimumSize(980, 680);
+    resize(1180, 900);
+    setMinimumSize(1040, 720);
     if (screen_) {
         const QRect available = screen_->availableGeometry();
         move(available.center() - QPoint(width() / 2, height() / 2));
@@ -325,7 +465,8 @@ void MainWindow::buildUi()
 
 void MainWindow::applyInitialOptions(const StartOptions& options)
 {
-    fpsSpin_->setValue(std::clamp(options.fps, 1, 60));
+    const int index = fpsCombo_->findData(options.fps);
+    fpsCombo_->setCurrentIndex(index >= 0 ? index : fpsCombo_->findData(30));
 
     if (options.hasRegion) {
         const QRect candidate = options.region.intersected(physicalFull_);
@@ -353,7 +494,7 @@ void MainWindow::applyRunningState(bool running)
     fullScreenRadio_->setEnabled(!running);
     regionRadio_->setEnabled(!running);
     selectRegionButton_->setEnabled(!running);
-    fpsSpin_->setEnabled(!running);
+    fpsCombo_->setEnabled(!running);
 
     if (running) {
         startStopButton_->setText(QStringLiteral("停止预览"));
@@ -361,6 +502,14 @@ void MainWindow::applyRunningState(bool running)
     } else {
         startStopButton_->setText(QStringLiteral("开始预览"));
         startStopButton_->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+    }
+
+    if (liveBadge_) {
+        liveBadge_->setText(running ? QStringLiteral("LIVE") : QStringLiteral("IDLE"));
+        setBoolStyleProperty(liveBadge_, "live", running);
+    }
+    if (statusValue_) {
+        setBoolStyleProperty(statusValue_, "live", running);
     }
 }
 
@@ -403,6 +552,15 @@ QRect MainWindow::toPhysicalRegion(const QRect& localLogicalRect) const
                  qRound(localLogicalRect.height() * scale));
 }
 
+int MainWindow::currentFps() const
+{
+    if (!fpsCombo_) {
+        return 30;
+    }
+    const int fps = fpsCombo_->currentData().toInt();
+    return fps > 0 ? fps : 30;
+}
+
 void MainWindow::togglePreview()
 {
     if (running_ || capturer_->isRunning()) {
@@ -430,7 +588,7 @@ void MainWindow::startPreview()
 
     CaptureConfig config;
     config.region = region;
-    config.targetFps = fpsSpin_->value();
+    config.targetFps = currentFps();
 
     preview_->clear();
     previewSlot_->clear();
@@ -474,7 +632,7 @@ void MainWindow::stopPreview()
     applyRunningState(false);
 
     const CaptureStats finalStats = capturer_->snapshot();
-    statsLabel_->setText(formatStats(finalStats));
+    updateStats(finalStats);
     qInfo().noquote() << QStringLiteral("Preview stopped: frames=%1 attempts=%2 failures=%3 elapsed=%4s avg_fps=%5 avg_capture_ms=%6")
                              .arg(finalStats.frames)
                              .arg(finalStats.attempts)
@@ -513,6 +671,7 @@ void MainWindow::onRegionRadioToggled(bool checked)
         beginRegionSelection();
     } else {
         updateRegionLabel();
+        updateStats(CaptureStats{}); // switching source invalidates the previous run's numbers
     }
 }
 
@@ -589,7 +748,7 @@ void MainWindow::refreshStats()
         logTimer_.stop();
         applyRunningState(false);
         stats = capturer_->snapshot();
-        statsLabel_->setText(formatStats(stats));
+        updateStats(stats);
         if (!error.isEmpty()) {
             qCritical().noquote() << "Capture stopped unexpectedly:" << error;
             showError(QStringLiteral("采集已停止"), error);
@@ -597,7 +756,7 @@ void MainWindow::refreshStats()
         return;
     }
 
-    statsLabel_->setText(formatStats(stats));
+    updateStats(stats);
 }
 
 void MainWindow::logStats()
@@ -618,7 +777,7 @@ void MainWindow::logStats()
                              .arg(stats.elapsedSeconds, 0, 'f', 1);
 }
 
-QString MainWindow::formatStats(const CaptureStats& stats) const
+void MainWindow::updateStats(const CaptureStats& stats)
 {
     QString state;
     if (running_) {
@@ -629,21 +788,35 @@ QString MainWindow::formatStats(const CaptureStats& stats) const
         state = QStringLiteral("未开始");
     }
 
-    const int targetFps = fpsSpin_ ? fpsSpin_->value() : stats.targetFps;
-    const QString measuredFps = stats.frames > 0 ? QString::number(stats.averageFps, 'f', 2) : QStringLiteral("—");
-    const QString captureMs = stats.frames > 0 ? QString::number(stats.averageCaptureMs, 'f', 2) : QStringLiteral("—");
-    const QString size = stats.width > 0
-                             ? QStringLiteral("%1 × %2").arg(stats.width).arg(stats.height)
-                             : QStringLiteral("—");
-
-    return QStringLiteral("状态：%1    目标 %2 fps    实测 %3 fps    平均抓屏 %4 ms    已抓 %5 帧    失败 %6    分辨率 %7")
-        .arg(state)
-        .arg(targetFps)
-        .arg(measuredFps)
-        .arg(captureMs)
-        .arg(stats.frames)
-        .arg(stats.failures)
-        .arg(size);
+    if (statusValue_) {
+        statusValue_->setText(state);
+        setBoolStyleProperty(statusValue_, "live", running_);
+    }
+    if (targetValue_) {
+        targetValue_->setText(QStringLiteral("%1 fps").arg(currentFps()));
+    }
+    if (measuredValue_) {
+        measuredValue_->setText(stats.frames > 0
+                                    ? QStringLiteral("%1 fps").arg(stats.averageFps, 0, 'f', 2)
+                                    : QStringLiteral("—"));
+    }
+    if (captureValue_) {
+        captureValue_->setText(stats.frames > 0
+                                   ? QStringLiteral("%1 ms").arg(stats.averageCaptureMs, 0, 'f', 2)
+                                   : QStringLiteral("—"));
+    }
+    if (framesValue_) {
+        framesValue_->setText(QString::number(stats.frames));
+    }
+    if (failuresValue_) {
+        failuresValue_->setText(QString::number(stats.failures));
+        setBoolStyleProperty(failuresValue_, "warn", stats.failures > 0);
+    }
+    if (sizeValue_) {
+        sizeValue_->setText(stats.width > 0 && stats.height > 0
+                                ? QStringLiteral("%1 × %2").arg(stats.width).arg(stats.height)
+                                : QStringLiteral("—"));
+    }
 }
 
 void MainWindow::showError(const QString& title, const QString& message)

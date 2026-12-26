@@ -1,124 +1,136 @@
 # 阶段 1A 验收记录：采集 + 本地预览 + 独立入口
 
-- 日期：2026-12-27
-- 结论：**技术验收通过，入口/遮罩手测待用户确认；阶段 1A 暂记为“部分通过（环境干扰待确认）”**
-- 范围：GDI 采集线程、全屏/区域采集、帧率目标、最新帧槽预览、区域遮罩（代码）、日志、构建/打包入口。
+- 日期：2026-12-27（含当日 Qt Creator 配置与界面改进修订）
+- 结论：**阶段 1A 通过**（用户已手测启动、启停、区域遮罩、帧率修改；Qt Creator 已完成配置并实测 Debug/Release 构建运行；界面已改为 30/60/120 下拉和指标卡片）。
+- 范围：GDI 采集线程、全屏/区域采集、目标帧率、最新帧槽预览、区域遮罩、日志、Qt Creator 工程、独立打包入口、阶段 1A 界面改进。
 - 不在范围：音频、H.264/AAC、FLV/RTMP、MediaMTX、边车、信令、WHEP/HLS、Compose、延迟测量。
 
-## 1. 环境
+![阶段 1A 界面（停止状态，30/60/120 下拉与指标卡片）](phase-1a-ui.png)
+
+## 1. 本轮新增（2026-12-27 下午修订）
+
+### 1.1 Qt Creator 项目配置
+
+- 之前状态：Qt Creator 打开 `capture-client/CMakeLists.txt` 后左下角显示“未配置”；原因是没有选择 Kit 并点击 **Configure Project**。
+- 处理：在 Qt Creator 的“项目 → 配置项目”页选择默认 Kit **Desktop Qt 6.11.1 MinGW 64-bit**（Debug/Release），点击 **Configure Project**。
+- 结果：
+  - 生成用户级配置 `capture-client/.qtcreator/CMakeLists.txt.user`（被 `.gitignore` 的 `*.user` 忽略，不提交）；
+  - 生成构建目录 `capture-client/build/Desktop_Qt_6_11_1_MinGW_64_bit_Debug` 与 `..._Release`；
+  - Qt Creator 左下角不再显示“未配置”，项目树出现 `LabBeamCapture` 构建目标；
+  - 点击绿色 Run：Debug 构建并启动成功（02:55:25）；切换到 **Release** 配置后点击 Run，Release 构建并启动成功（02:56:46）；
+  - 当前 Qt Creator 保持在 **Release** 构建配置，之后直接点 Run 即可重新构建并启动。
+- 性能提示：
+  - Debug 全屏 2560×1440、目标 30 fps：**12.69 fps / 平均抓屏 78.79 ms**（10.48 s）——未优化构建，仅适合调试；
+  - Release（Qt Creator 构建、同样全屏 30 fps）：**29.14 fps / 平均抓屏 26.35 ms**（11.56 s，337 帧，失败 0）——演示与性能观察请用 Release。
+- 注意：`.qtcreator` 与构建目录是本机配置；更换机器/克隆仓库后需要重新选择 Kit 并 Configure 一次。命令行构建仍用 `scripts/build-capture.ps1`（Ninja），不要和 Qt Creator 的构建目录混用。
+
+### 1.2 界面改进
+
+- 目标帧率从 QSpinBox（1–60）改为 **QComboBox 下拉**：`30 fps`（默认）、`60 fps`、`120 fps`；命令行 `--fps` 同步限定为 30/60/120，无效值回退 30。
+- 页面重排与美化：
+  - 顶部标题 + `阶段 1A · 本地预览` 徽标；
+  - “采集设置”卡片：采集范围单选、框选按钮、区域标签、分隔线、目标帧率下拉、开始/停止按钮；
+  - “实时预览”卡片：LIVE/IDLE 状态徽标、预览区、底部 7 个指标卡（状态、目标帧率、实测帧率、平均抓屏、已抓帧数、失败、分辨率）；
+  - 停止后切换采集范围或帧率会清空上一次运行的实测数字，避免“120 fps 目标 + 旧的 60 fps 实测值”混在一起。
+- 交互验证（最终 Release 构建）：
+  - 下拉展开确认包含 30/60/120 三项，默认 30；
+  - 通过真实鼠标点击选中 60 fps 并开始 → 日志 `Preview started: target=60 fps region=0,0 1000x700`；
+  - 通过下拉键盘选择 120 fps 并开始 → 日志 `Preview started: target=120 fps region=0,0 1000x700`；
+  - 截图检查布局、指标卡、状态徽标与日志路径。
+
+### 1.3 新界面下的实测数据（目标帧率 60/120）
+
+测试条件：`--region 0,0,1000,700`，Windows 交互式桌面，Release 构建（命令行构建），同时有其他桌面程序运行；仅本地预览，无编码/推流。
+
+| 场景 | 时长 | 帧数 | 平均实测 fps | 平均抓屏 | 失败 | 目标 |
+|---|---|---|---|---|---|---|
+| 区域 1000×700，下拉选 60 fps | 9.09 s | 528 | **58.08 fps** | 8.46 ms/帧 | 0 | 60 |
+| 区域 1000×700，下拉选 120 fps | 25.82 s | 2315 | **89.67 fps** | 9.97 ms/帧 | 0 | 120 |
+
+说明：120 fps 目标下本机实测约 89.7 fps（GDI 抓屏 + 拷贝 + 预览，且同时有 Qt Creator/浏览器等程序），没有达到 120；指标卡与日志显示真实值，不把目标值当实测值。需要稳定 30/60 fps 时可先用 1000×700 区域；全屏 2560×1440 目前约 27–29 fps。
+
+## 2. 原有基础验收（保留）
+
+### 2.1 环境
 
 | 项 | 值 |
 |---|---|
 | 桌面 | 2560×1440，100% 缩放（96 DPI，Qt `devicePixelRatio=1.0`），交互式会话 |
-| 硬件 | Ryzen 5 5600 / 15.9 GB RAM；检查时可用约 4.2 GB |
-| Qt / 编译器 | Qt 6.11.1 MinGW 64-bit；GCC 13.1.0；Ninja 1.12.1；CMake 3.30.5 |
-| 电源/负载 | 同时打开 DSH、Edge、抖音等桌面程序；非空载微基准 |
-| 第三方注入 | GamePP（游戏加加）覆盖层运行中，曾加载 `GPP64.dll`（见 §5） |
+| 构建链 | Qt 6.11.1 MinGW 64-bit；GCC 13.1.0；Qt Creator 20.0.0；Ninja 1.12.1；CMake 3.30.5 |
+| 测试负载 | 同时开启 DSH、Edge、抖音等桌面程序；非空载微基准 |
+| 第三方注入 | 本机 GamePP 覆盖层（`GPP64.dll`）曾导致自动化启动崩溃，见 §5 |
 
-## 2. 构建
+### 2.2 构建与打包
 
 ```powershell
 pwsh -NoProfile -File scripts/build-capture.ps1
-```
-
-结果：CMake configure + Ninja 构建成功，生成 `capture-client/build/LabBeamCapture.exe`（259,899 bytes），编译无警告；CMake 仅有未使用的 `CMAKE_C_COMPILER` 和不影响本阶段的 Vulkan headers 提示。
-
-打包：
-
-```powershell
 pwsh -NoProfile -File scripts/package-capture.ps1
 ```
 
-结果：`windeployqt` + MinGW 运行库（`libgcc_s_seh-1.dll`、`libstdc++-6.dll`、`libwinpthread-1.dll`）成功部署；生成：
+- Release 构建成功，无编译警告；`LabBeamCapture.exe` 为 WIN32 GUI 程序。
+- 打包：`windeployqt` + MinGW 运行库（libgcc_s_seh-1、libstdc++-6、libwinpthread-1）部署成功。
+- 产物：
+  - `dist/LabBeamCapture-0.1.0-stage1a/`（约 60.2 MB，含 Qt 平台插件、启动脚本、README.txt）
+  - `dist/LabBeamCapture-0.1.0-stage1a.zip`：25,541,986 bytes
+  - SHA256（当前最终包）：
+    - `LabBeamCapture.exe`：`EBBCCBCAB5CE2159362032E8B31D4F51CC7E033C40DE169288746B5200B8A3EF`
+    - zip：`E98D39B0CF831264B0E121149E5A07EB4A29F372AEAA172A14F06821B97F7586`
 
-- `dist/LabBeamCapture-0.1.0-stage1a/`：25 个文件，约 60.2 MB
-- `dist/LabBeamCapture-0.1.0-stage1a.zip`：25,536,046 bytes（约 24.4 MiB / 25.5 MB）
-- SHA256（最终打包）：
-  - `LabBeamCapture.exe`：`2E004BADAF4B845E93D8464203719368BA3DB822447CAFE240B142D2E755D226`
-  - `LabBeamCapture-0.1.0-stage1a.zip`：`C7540A6E1122E13577121F012DEE0C742D828334AE0AABE466632285C007D344`
+### 2.3 功能与真实数据
 
-包内包含 Qt6Core/Gui/Widgets/Network/Svg、平台插件、`启动采集预览.cmd`、`run-capture.cmd`、`README.txt`。`README.txt` 末尾加入了 GamePP 覆盖层冲突的提示。
+| 场景 | 结果 |
+|---|---|
+| 用户手测：双击启动包、停止/开始、区域遮罩拖拽、修改帧率 | **通过**（2026-12-27 02:45–02:46 日志可见 30 fps 区域抓屏、60 fps 区域抓屏、正常停止等记录） |
+| 全屏 2560×1440，目标 30 fps，93.27 s（旧构建，同采集代码） | 2545 帧，失败 0；平均 27.29 fps；平均抓屏 30.99 ms/帧 |
+| 区域 1000×700，目标 30 fps，23.14 s | 694 帧，失败 0；平均 29.99 fps；平均抓屏 10.35 ms/帧 |
+| 打包版直接启动并运行 33.38 s | 937 帧，失败 0；平均 28.07 fps；平均抓屏 30.48 ms/帧；正常退出码 0 |
+| 区域 1000×700，60 fps 下拉（见 §1.3） | 528 帧，平均 58.08 fps，失败 0 |
+| 区域 1000×700，120 fps 下拉（见 §1.3） | 2315 帧，平均 89.67 fps，失败 0 |
+| Qt Creator Release 运行（全屏 30 fps，11.56 s） | 337 帧，平均 29.14 fps，失败 0 |
+| 正常关闭 | 多次 WM_CLOSE 后记录 `Preview stopped`、`exiting with code 0` |
 
-## 3. 已验证项与真实数据
+- 日志路径：`C:\Users\xcx\AppData\LocalLow\LabBeam\LabBeamCapture\capture.log`（界面右下角显示实际路径）。
+- 日志字段：`target`、`measured_avg_fps`、`capture_ms_avg`、`frames`、`attempts`、`failures`、`size`、`elapsed`。
 
-### 3.1 全屏预览（构建目录 exe，直接启动）
+## 3. 验收清单（最终）
 
-- 启动参数：无（自动开始预览）
-- 运行时长：93.27 s
-- 结果：**2545 帧，attempts 2545，失败 0；平均 27.29 fps（目标 30）；平均抓屏 30.99 ms/帧；分辨率 2560×1440**
-- 停止：向主窗口发送 `WM_CLOSE`，日志出现 `Preview stopped` 与 `LabBeamCapture exiting with code 0`
-- 视觉检查：截取应用窗口确认标题、预览区、统计栏与日志路径均正常（截图含个人桌面内容，不提交到仓库）
+- [x] 用户手测：启动包、停止/开始、区域遮罩选择、修改帧率均正常。
+- [x] Qt Creator：已选择 Kit 并 Configure；Debug/Release 均可构建并运行；当前留在 Release 配置。
+- [x] GDI 采集线程、主屏全屏/区域、最新帧槽、真实统计、日志、独立打包。
+- [x] 区域采集结果正确（`--region 100,100,1000,700`、`0,0,1000,700`）。
+- [x] 帧率下拉 30/60/120，默认 30；60/120 已在区域模式实测。
+- [x] 停止后切换帧率/采集范围清空旧实测值。
+- [x] 正常关闭时回收线程、退出码 0。
+- [x] 文档更新（README、architecture、interview、acceptance）。
+- [ ] 高 DPI（125%/150%）实测：未做（本机 100%）。
+- [ ] 全屏 60/120 fps 达到目标：不做承诺；本机全屏 GDI 抓屏约 30 fps 上限，实测值以界面为准。
+- [ ] 音频/H.264/AAC/RTMP/MediaMTX/边车/信令/WHEP/HLS/Compose：后续阶段。
 
-### 3.2 区域预览（打包 exe，命令行区域）
+## 4. 未做 / 安全边界
 
-启动：
+- 多实例限制未做；重复启动会各自抓屏、共用同一日志文件。
+- 锁屏、RDP 断开时无法抓屏；错误路径会提示。
+- 媒体面 Token 鉴权、录制、多屏、系统回环音频、Compose 验证均未做。
+- 演示/性能观察请使用 Release 构建；Debug 全屏约 12.7 fps。
 
-```powershell
-dist\LabBeamCapture-0.1.0-stage1a\LabBeamCapture.exe --region 100,100,1000,700 --fps 30
-```
+## 5. 环境异常记录：GamePP 覆盖层导致偶发崩溃
 
-运行时长：23.14 s  
-结果：**694 帧，失败 0；平均 29.99 fps（目标 30）；平均抓屏 10.35 ms/帧；分辨率 1000×700**  
-UI 显示“选定区域”“区域 1000 × 700 @ (100, 100)”；日志出现 `Initial region from command line: QRect(100,100 1000x700)`；停止后退出码 0。
-
-### 3.3 打包版独立运行
-
-- 直接启动 `dist\...\LabBeamCapture.exe`（带独立 stdio 重定向）并运行 33.38 s：
-  **937 帧，失败 0；平均 28.07 fps（目标 30）；平均抓屏 30.48 ms/帧**；正常关闭，日志记录 `exiting with code 0`
-- 结论：打包目录不依赖外部 Qt/MinGW PATH 即可启动和预览；应用日志写到：
-  `C:\Users\xcx\AppData\LocalLow\LabBeam\LabBeamCapture\capture.log`
-  （界面右下角显示实际路径）
-
-### 3.4 日志与退出
-
-- 每秒统计日志包含：`target`、`measured_avg_fps`、`capture_ms_avg`、`frames`、`attempts`、`failures`、`size`、`elapsed`。
-- 正常关闭记录 `Preview stopped` 与退出码 0；`WM_CLOSE` 关闭后进程退出。未见采集线程未回收导致的挂起。
-
-## 4. 未完成/未验证项
-
-| 项目 | 状态 | 说明 |
-|---|---|---|
-| Qt Creator 内打开并运行 | **待你手测** | 已用同一 `CMakeLists.txt` + Qt 6.11.1 MinGW 套件命令行构建成功；Qt Creator 已检测到 Kit。我未在 IDE 内实际点运行。首次打开若询问构建目录，请选独立目录。 |
-| 双击 `启动采集预览.cmd` / Explorer 双击 exe | **待你手测** | 通过 `cmd start` / Explorer 的自动化启动在本会话中受进程/注入影响，未能作为可靠验收；请直接双击验证。 |
-| 区域遮罩鼠标拖拽 | **待你手测** | 代码已实现，`--region` 路径已验证区域采集；遮罩的鼠标过程未由我实际拖动（避免抢占你当前窗口焦点）。 |
-| “停止预览/开始预览”按钮与帧率下拉 | **待你手测** | UI 自动开始预览和 WM_CLOSE 关闭已验证；按钮点击未做真实鼠标操作。 |
-| `--fps 20` 等其他目标值 | **未完成** | 2026-12-27 02:40 的 20 fps 测试在预览开始后遇到 GamePP 注入崩溃（见 §5），未拿到统计；帧率逻辑与 30 fps 验证一致，但不能说 20 fps 已验收。 |
-| `--no-autostart` | 未测试 | 代码路径已实现。 |
-| 高 DPI（125%/150%）坐标换算 | 未测试 | 本机为 100%；代码按 `devicePixelRatio` 换算，但未实测。 |
-| 全屏达到 30 fps | **未达成** | 2560×1440 实测约 27.3 fps；1000×700 区域可稳定 30 fps。阶段 1B 会重新评估抓屏/缩放策略。 |
-| 音频、H.264/AAC、FLV/RTMP、MediaMTX、边车、信令、WHEP/HLS、Compose、延迟 | 未实现 | 后续阶段。 |
-
-## 5. 异常记录：GamePP 覆盖层注入导致崩溃
-
-这是本机测试期间最重要的环境发现，**用户在运行前应知晓**。
-
-- 现象：部分启动在 1–2 秒后窗口消失；应用日志停在 `Preview started`，没有 `Preview stopped`/`exiting` 记录。
+- 自动化测试期间曾出现：启动 1–2 秒后窗口消失，应用日志停在 `Preview started`，没有正常停止记录。
 - 证据：
-  - 2026-12-27 02:39:31 与 02:39:33（同时段另一条 02:39:37）Windows Application Error 事件：
-    `出错应用程序名称：LabBeamCapture.exe`，异常代码 `0xc0000005`，**出错模块 `GPP64.dll`**（GamePP 覆盖层）；另一条为 `ntdll.dll` 中的崩溃。
-  - 运行目录中的 stderr 捕获到 `GAMEPP-IPC-OVERLAY` 的 `CreateSemaphore/CreateFileMapping` 失败日志，随后进程退出。
-  - 出现注入错误日志的启动（如 2026-12-27 02:36:56 首次打包启动、02:40:27 的 20 fps 测试）均未持续运行；无注入错误的稳定启动持续 93.27 s / 33.38 s / 23.14 s。
-  - 崩溃转储位于 `C:\Users\xcx\AppData\Local\CrashDumps\LabBeamCapture.exe.30528.dmp`（本机存在）。
-- 判断：崩溃模块为第三方 GamePP 的 `GPP64.dll`，不是 Qt/采集代码模块；这属于本机注入冲突，但会表现为“我们的应用闪退”。
-- 处理建议：
-  1. 运行 LabBeam 前退出 GamePP 或关闭其覆盖层/游戏内注入，再双击启动；
-  2. 若仍复现，记录时间点并把 `capture.log`、Windows 事件日志条目发我，继续定位；
-  3. 不建议通过修改 GamePP 安装目录的方式绕过，除非你自己愿意；本项目不应依赖第三方覆盖层。
-- 该问题不影响构建和采集逻辑，但**影响入口验收与演示稳定性**，必须在阶段 4 演示前关闭 GamePP 或换干净环境验证。
+  - Windows Application Error（2026-12-27 02:39:31）：`LabBeamCapture.exe`，异常 `0xc0000005`，**出错模块 `GPP64.dll`**；另一条为 `ntdll.dll`；WER 1001 有对应记录。
+  - 部分启动的 stderr 出现 `GAMEPP-IPC-OVERLAY` 的 `CreateSemaphore`/`CreateFileMapping` 失败日志。
+  - 无注入错误时程序稳定运行 93.27 s / 33.38 s / 23.14 s；用户手测与 Qt Creator 的 Release 运行也正常。
+- 判断：第三方 GamePP（游戏加加）覆盖层注入 `GPP64.dll` 导致部分启动崩溃，属于本机环境冲突；不是 Qt/采集逻辑在我们的代码中触发的异常。
+- 处理：运行/演示 LabBeam 前先退出 GamePP 或关闭其覆盖层；若仍闪退，提供 `capture.log` 与 Windows 事件日志时间点继续定位。`capture-client/README.md` 和打包内 README.txt 已写明。
 
-## 6. 待你手测清单
+## 6. 用户手测结果记录
 
-- [ ] 退出 GamePP / 关闭其覆盖层
-- [ ] 双击 `dist\LabBeamCapture-0.1.0-stage1a\启动采集预览.cmd`（或 `LabBeamCapture.exe`）
-- [ ] 确认窗口出现、自动预览主屏、统计栏有帧数和真实 fps、右下角日志路径可见
-- [ ] 点击「停止预览」，再点击「开始预览」
-- [ ] 选择「选定区域」→ 拖拽框选 → 确认预览分辨率/区域标签；Esc 取消一次
-- [ ] 修改目标帧率（如 20 fps）并重新开始，观察实测 fps
-- [ ] 在 Qt Creator 中打开 `capture-client/CMakeLists.txt`，用 `Desktop Qt 6.11.1 MinGW 64-bit` 运行
-- [ ] 把结果（通过/失败、截图、日志尾部）发我；通过后进入阶段 1B
+- 2026-12-27：用户反馈前四项手测通过（双击启动/预览、停止与开始、区域选择/Esc、修改帧率），并已在 Qt Creator 中打开项目；Qt Creator 当时显示未配置（本轮已解决）。
+- 用户测试日志（节选）：`Region selected: local=0,35 1017x750`；30 fps 区域运行约 30.02 fps；60 fps 区域运行约 55.83 fps；正常停止。
 
-## 7. 下一步（阶段 1B 入口条件）
+## 7. 下一步（阶段 1B）
 
-- 你确认入口可启动、遮罩/按钮可用（或至少接受当前环境问题）；
-- 我随后做：FFmpeg 链接、视频编码、有界队列、PTS、本地 FLV、单测与 `phase-1b.md`。
-- 如果 GamePP 冲突无法关闭，我会把“无 GamePP 环境”作为演示前置条件写入 README/面试稿，并尽量在阶段 4 用干净环境复核。
+1. 在采集线程与编码线程之间加入有界原始帧队列（丢最旧策略、计数）；视频编码 → 封装队列；
+2. 接入 FFmpeg 库（libavformat/libavcodec/libavutil/libswscale/libswresample），实现 H.264 编码（初始 baseline/veryfast/zerolatency/2500 kbps/2 s GOP）与本地 FLV；
+3. PTS 使用 `CaptureFrame::capturedAt` 的真实时间轴；用 ffprobe/ffplay 验收后再接 RTMP；
+4. 补队列/PTS 单测，更新 `phase-1b.md`、README、架构和面试稿；继续保留 Release 构建与打包入口。
