@@ -3,6 +3,7 @@
 #include "capturetypes.h"
 
 #include <QMainWindow>
+#include <QString>
 #include <QTimer>
 
 #include <memory>
@@ -10,16 +11,19 @@
 class QCloseEvent;
 class QComboBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QRadioButton;
 class QScreen;
 
 namespace labbeam {
 
+class FramePipelineHub;
 class LatestFrameSlot;
 class PreviewWidget;
 class RegionSelector;
 class ScreenCapturer;
+class VideoPipeline;
 
 // Initial state parsed from the command line. Region is in physical pixels.
 struct StartOptions {
@@ -27,6 +31,8 @@ struct StartOptions {
     bool hasRegion = false;
     QRect region;
     bool autoStart = true;
+    QString recordPath; // optional pre-filled local FLV path (--record)
+    bool noActivate = false; // show without stealing foreground focus (--no-activate)
 };
 
 class MainWindow : public QMainWindow {
@@ -47,6 +53,8 @@ private slots:
     void onRegionSelected(const QRect& localLogicalRect);
     void onRegionSelectionCanceled();
     void onRegionRadioToggled(bool checked);
+    void onBrowseRecordPath();
+    void toggleRecording();
     void pullPreviewFrame();
     void refreshStats();
     void logStats();
@@ -58,6 +66,11 @@ private:
     void beginRegionSelection();
     void updateRegionLabel();
     void updateStats(const CaptureStats& stats);
+    void startRecording();
+    void stopRecording(bool dueToPreviewStop);
+    void updateRecordingUi();
+    void updateRecordingStatus();
+    QString defaultRecordingPath() const;
     QRect currentPhysicalRegion() const;
     QRect toPhysicalRegion(const QRect& localLogicalRect) const;
     int currentFps() const;
@@ -73,6 +86,10 @@ private:
     QLabel* regionLabel_ = nullptr;
     QComboBox* fpsCombo_ = nullptr;
     QPushButton* startStopButton_ = nullptr;
+    QLineEdit* recordPathEdit_ = nullptr;
+    QPushButton* browseButton_ = nullptr;
+    QPushButton* recordButton_ = nullptr;
+    QLabel* recordStatus_ = nullptr;
     PreviewWidget* preview_ = nullptr;
 
     QLabel* liveBadge_ = nullptr;
@@ -87,6 +104,8 @@ private:
 
     RegionSelector* regionSelector_ = nullptr;
     std::shared_ptr<LatestFrameSlot> previewSlot_;
+    std::shared_ptr<FramePipelineHub> pipelineHub_;
+    std::shared_ptr<VideoPipeline> activePipeline_;
     std::unique_ptr<ScreenCapturer> capturer_;
     QTimer previewTimer_;
     QTimer statsTimer_;

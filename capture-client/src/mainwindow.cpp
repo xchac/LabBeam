@@ -1,23 +1,31 @@
 #include "mainwindow.h"
 
+#include "framehub.h"
 #include "latestframeslot.h"
 #include "logging.h"
 #include "previewwidget.h"
 #include "regionselector.h"
 #include "screencapturer.h"
+#include "videopipeline.h"
 
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDebug>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScreen>
 #include <QSignalBlocker>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyle>
 #include <QVBoxLayout>
@@ -115,6 +123,22 @@ QComboBox QAbstractItemView {
     selection-background-color: #dbeafe;
     selection-color: #0f172a;
 }
+QLineEdit {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    padding: 5px 9px;
+    min-height: 24px;
+    color: #334155;
+    selection-background-color: #bfdbfe;
+}
+QLineEdit:focus {
+    border-color: #60a5fa;
+}
+QLineEdit:disabled {
+    background: #f1f5f9;
+    color: #94a3b8;
+}
 QPushButton {
     background: #ffffff;
     border: 1px solid #cbd5e1;
@@ -152,6 +176,43 @@ QPushButton#primaryButton:pressed {
 }
 QPushButton#primaryButton:disabled {
     background: #9bb8e8;
+}
+QPushButton#recordButton {
+    background: #0f766e;
+    color: #ffffff;
+    border: none;
+    border-radius: 7px;
+    padding: 7px 14px;
+    font-weight: 600;
+    min-height: 22px;
+}
+QPushButton#recordButton:hover {
+    background: #0d625c;
+}
+QPushButton#recordButton:pressed {
+    background: #0b514c;
+}
+QPushButton#recordButton[recording="true"] {
+    background: #b91c1c;
+}
+QPushButton#recordButton[recording="true"]:hover {
+    background: #991b1b;
+}
+QPushButton#recordButton:disabled {
+    background: #94a3b8;
+}
+QLabel#recordStatus {
+    color: #64748b;
+    font-size: 11px;
+    min-width: 150px;
+}
+QLabel#recordStatus[live="true"] {
+    color: #b91c1c;
+    font-weight: 600;
+}
+QLabel#recordStatus[error="true"] {
+    color: #b91c1c;
+    font-weight: 600;
 }
 QFrame#divider {
     background: #e2e8f0;
@@ -207,7 +268,7 @@ QLabel#logPathLabel {
 MainWindow::MainWindow(const StartOptions& options, QWidget* parent)
     : QMainWindow(parent)
 {
-    setWindowTitle(QStringLiteral("LabBeam 采集预览（阶段 1A）"));
+    setWindowTitle(QStringLiteral("LabBeam 采集与本地录制（阶段 1B）"));
 
     screen_ = QGuiApplication::primaryScreen();
     dpr_ = screen_ ? screen_->devicePixelRatio() : 1.0;
@@ -219,6 +280,7 @@ MainWindow::MainWindow(const StartOptions& options, QWidget* parent)
     }
 
     previewSlot_ = std::make_shared<LatestFrameSlot>();
+    pipelineHub_ = std::make_shared<FramePipelineHub>();
     capturer_ = std::make_unique<ScreenCapturer>();
 
     buildUi();
@@ -257,6 +319,13 @@ MainWindow::MainWindow(const StartOptions& options, QWidget* parent)
 
 MainWindow::~MainWindow()
 {
+    if (pipelineHub_) {
+        pipelineHub_->setPipeline(nullptr);
+    }
+    if (activePipeline_) {
+        activePipeline_->stop();
+        activePipeline_.reset();
+    }
     if (capturer_) {
         capturer_->stop();
     }
@@ -275,10 +344,10 @@ void MainWindow::buildUi()
     root->setSpacing(14);
 
     // ------------------------------------------------------------------ header
-    auto* titleLabel = new QLabel(QStringLiteral("LabBeam · 屏幕采集预览"), central);
+    auto* titleLabel = new QLabel(QStringLiteral("LabBeam · 屏幕采集与本地录制"), central);
     titleLabel->setObjectName(QStringLiteral("titleLabel"));
     auto* subtitleLabel = new QLabel(
-        QStringLiteral("GDI 独立采集线程  ·  最新帧槽预览  ·  H.264/AAC 编码与 RTMP 推流将在下一阶段接入"),
+        QStringLiteral("GDI 独立采集线程  ·  最新帧槽预览  ·  H.264 编码 + 本地 FLV 封装（音频与 RTMP 在阶段 1C）"),
         central);
     subtitleLabel->setObjectName(QStringLiteral("subtitleLabel"));
 
@@ -287,7 +356,7 @@ void MainWindow::buildUi()
     titleColumn->addWidget(titleLabel);
     titleColumn->addWidget(subtitleLabel);
 
-    auto* stageBadge = new QLabel(QStringLiteral("阶段 1A  ·  本地预览"), central);
+    auto* stageBadge = new QLabel(QStringLiteral("阶段 1B  ·  本地 FLV"), central);
     stageBadge->setObjectName(QStringLiteral("stageBadge"));
     stageBadge->setAlignment(Qt::AlignCenter);
     stageBadge->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
@@ -308,7 +377,7 @@ void MainWindow::buildUi()
     auto* settingsHeader = new QHBoxLayout();
     auto* settingsTitle = new QLabel(QStringLiteral("采集设置"), settingsCard);
     settingsTitle->setObjectName(QStringLiteral("sectionTitle"));
-    auto* settingsHint = new QLabel(QStringLiteral("采集、预览与后续编码队列彼此解耦"), settingsCard);
+    auto* settingsHint = new QLabel(QStringLiteral("采集 → 编码 → 封装，通过有界队列解耦"), settingsCard);
     settingsHint->setObjectName(QStringLiteral("hintLabel"));
     settingsHeader->addWidget(settingsTitle);
     settingsHeader->addStretch(1);
@@ -365,6 +434,34 @@ void MainWindow::buildUi()
     controls->addStretch(1);
     controls->addWidget(startStopButton_);
     settingsLayout->addLayout(controls);
+
+    // Local FLV recording row.
+    auto* recordRow = new QHBoxLayout();
+    recordRow->setSpacing(10);
+
+    auto* recordLabel = new QLabel(QStringLiteral("本地录制"), settingsCard);
+    recordLabel->setObjectName(QStringLiteral("fieldLabel"));
+    recordPathEdit_ = new QLineEdit(settingsCard);
+    recordPathEdit_->setObjectName(QStringLiteral("recordPathEdit"));
+    recordPathEdit_->setPlaceholderText(QStringLiteral("FLV 输出路径，例如 D:\\videos\\labbeam.flv"));
+    recordPathEdit_->setClearButtonEnabled(true);
+    recordPathEdit_->setToolTip(QStringLiteral("本地 FLV 输出文件；录制时写入，停止或关闭预览时完成封装"));
+    browseButton_ = new QPushButton(QStringLiteral("浏览…"), settingsCard);
+    browseButton_->setToolTip(QStringLiteral("选择本地 FLV 保存位置"));
+    recordButton_ = new QPushButton(QStringLiteral("开始录制 FLV"), settingsCard);
+    recordButton_->setObjectName(QStringLiteral("recordButton"));
+    recordButton_->setMinimumWidth(136);
+    recordButton_->setCursor(Qt::PointingHandCursor);
+    recordButton_->setToolTip(QStringLiteral("开始/停止 H.264 → FLV 本地录制；如果预览未运行会先启动预览"));
+    recordStatus_ = new QLabel(QStringLiteral("未录制"), settingsCard);
+    recordStatus_->setObjectName(QStringLiteral("recordStatus"));
+
+    recordRow->addWidget(recordLabel);
+    recordRow->addWidget(recordPathEdit_, 1);
+    recordRow->addWidget(browseButton_);
+    recordRow->addWidget(recordButton_);
+    recordRow->addWidget(recordStatus_);
+    settingsLayout->addLayout(recordRow);
 
     // ------------------------------------------------------------- preview card
     auto* previewCard = new QFrame(central);
@@ -426,6 +523,8 @@ void MainWindow::buildUi()
     connect(startStopButton_, &QPushButton::clicked, this, &MainWindow::togglePreview);
     connect(selectRegionButton_, &QPushButton::clicked, this, &MainWindow::onSelectRegionRequested);
     connect(regionRadio_, &QRadioButton::toggled, this, &MainWindow::onRegionRadioToggled);
+    connect(browseButton_, &QPushButton::clicked, this, &MainWindow::onBrowseRecordPath);
+    connect(recordButton_, &QPushButton::clicked, this, &MainWindow::toggleRecording);
     connect(fullScreenRadio_, &QRadioButton::toggled, this, [this](bool checked) {
         if (checked) {
             updateRegionLabel();
@@ -453,20 +552,25 @@ void MainWindow::buildUi()
     statusBar()->setSizeGripEnabled(true);
     statusBar()->addPermanentWidget(logPathLabel_);
 
-    resize(1180, 900);
-    setMinimumSize(1040, 720);
+    resize(1180, 960);
+    setMinimumSize(1040, 800);
     if (screen_) {
         const QRect available = screen_->availableGeometry();
         move(available.center() - QPoint(width() / 2, height() / 2));
     }
 
     applyRunningState(false);
+    updateRecordingUi();
 }
 
 void MainWindow::applyInitialOptions(const StartOptions& options)
 {
     const int index = fpsCombo_->findData(options.fps);
     fpsCombo_->setCurrentIndex(index >= 0 ? index : fpsCombo_->findData(30));
+
+    const QString recordPath = options.recordPath.trimmed().isEmpty() ? defaultRecordingPath()
+                                                                       : options.recordPath.trimmed();
+    recordPathEdit_->setText(QDir::toNativeSeparators(recordPath));
 
     if (options.hasRegion) {
         const QRect candidate = options.region.intersected(physicalFull_);
@@ -594,8 +698,10 @@ void MainWindow::startPreview()
     previewSlot_->clear();
 
     const auto slot = previewSlot_;
-    const bool started = capturer_->start(config, [slot](const CaptureFramePtr& frame) {
+    const auto hub = pipelineHub_;
+    const bool started = capturer_->start(config, [slot, hub](const CaptureFramePtr& frame) {
         slot->submit(frame);
+        hub->submit(frame);
     });
     if (!started) {
         const QString error = capturer_->lastError();
@@ -622,7 +728,16 @@ void MainWindow::startPreview()
 void MainWindow::stopPreview()
 {
     if (!running_ && !capturer_->isRunning()) {
+        if (activePipeline_) {
+            stopRecording(true);
+        }
         return;
+    }
+
+    // Finish the local recording first: its muxer must drain and write the FLV
+    // trailer while the capture thread may still be producing preview frames.
+    if (activePipeline_) {
+        stopRecording(true);
     }
 
     capturer_->stop();
@@ -722,6 +837,206 @@ void MainWindow::onRegionSelectionCanceled()
     updateRegionLabel();
 }
 
+QString MainWindow::defaultRecordingPath() const
+{
+    // AppLocalDataLocation (LocalLow\LabBeam\LabBeamCapture on this machine) is
+    // writable in the same environment where the log file is written. On this
+    // test machine Videos/Downloads/Temp were refused by FFmpeg's file protocol
+    // for the agent-launched process, while this directory and the workspace
+    // worked. Users can still browse to any writable location.
+    QString directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (directory.isEmpty()) {
+        directory = QDir::tempPath();
+    }
+    directory = QDir(directory).filePath(QStringLiteral("recordings"));
+    QDir().mkpath(directory);
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    return QDir(directory).filePath(QStringLiteral("labbeam-%1.flv").arg(stamp));
+}
+
+void MainWindow::onBrowseRecordPath()
+{
+    if (activePipeline_) {
+        return;
+    }
+    const QString current = recordPathEdit_->text().trimmed();
+    const QString initial = current.isEmpty() ? defaultRecordingPath() : current;
+    QString selected = QFileDialog::getSaveFileName(this, QStringLiteral("选择本地 FLV 输出文件"), initial,
+                                                    QStringLiteral("FLV 视频 (*.flv)"));
+    if (selected.isEmpty()) {
+        return;
+    }
+    if (!selected.endsWith(QStringLiteral(".flv"), Qt::CaseInsensitive)) {
+        selected += QStringLiteral(".flv");
+    }
+    recordPathEdit_->setText(QDir::toNativeSeparators(selected));
+}
+
+void MainWindow::toggleRecording()
+{
+    if (activePipeline_) {
+        stopRecording(false);
+    } else {
+        startRecording();
+    }
+}
+
+void MainWindow::startRecording()
+{
+    if (activePipeline_) {
+        return;
+    }
+    if (regionSelector_ && regionSelector_->isVisible()) {
+        return;
+    }
+
+    QString outputPath = recordPathEdit_->text().trimmed();
+    if (outputPath.isEmpty()) {
+        showError(QStringLiteral("无法开始录制"), QStringLiteral("请填写本地 FLV 输出路径。"));
+        return;
+    }
+    if (!outputPath.endsWith(QStringLiteral(".flv"), Qt::CaseInsensitive)) {
+        outputPath += QStringLiteral(".flv");
+        recordPathEdit_->setText(QDir::toNativeSeparators(outputPath));
+    }
+
+    const QRect region = currentPhysicalRegion();
+    if (region.width() < kMinRegionSize || region.height() < kMinRegionSize) {
+        showError(QStringLiteral("无法开始录制"),
+                  QStringLiteral("没有可用的采集区域，请先选择主屏全屏或重新框选区域。"));
+        return;
+    }
+
+    VideoPipelineConfig config;
+    config.outputPath = outputPath;
+    config.inputWidth = region.width();
+    config.inputHeight = region.height();
+    config.outputWidth = 1280;
+    config.outputHeight = 720;
+    config.fps = currentFps();
+    config.bitrateKbps = 2500;
+    config.rawQueueCapacity = 8;
+    config.packetQueueCapacity = 32;
+
+    auto pipeline = std::make_shared<VideoPipeline>(config);
+    QString error;
+    if (!pipeline->start(&error)) {
+        qWarning().noquote() << "Failed to start local recording pipeline:" << error;
+        showError(QStringLiteral("无法开始录制"), error.isEmpty() ? QStringLiteral("H.264/FLV 管线启动失败。") : error);
+        return;
+    }
+
+    activePipeline_ = pipeline;
+    pipelineHub_->setPipeline(pipeline);
+    setBoolStyleProperty(recordStatus_, "error", false);
+    setBoolStyleProperty(recordStatus_, "live", true);
+    recordStatus_->setText(QStringLiteral("录制中…"));
+    updateRecordingUi();
+
+    if (!running_ && !capturer_->isRunning()) {
+        startPreview();
+        if (!running_) {
+            // startPreview() already showed the capture error. The pipeline
+            // may have an empty/partial file; mark this session as not recorded.
+            pipelineHub_->setPipeline(nullptr);
+            activePipeline_->stop();
+            activePipeline_.reset();
+            updateRecordingUi();
+            setBoolStyleProperty(recordStatus_, "error", false);
+            recordStatus_->setText(QStringLiteral("未录制"));
+            return;
+        }
+    }
+
+    qInfo().noquote() << QStringLiteral("Local recording started: output=%1 region=%2,%3 %4x%5 target=%6 fps codec=h264/FLV output=1280x720 bitrate=2500kbps raw_queue=8 packet_queue=32")
+                             .arg(outputPath)
+                             .arg(region.x())
+                             .arg(region.y())
+                             .arg(region.width())
+                             .arg(region.height())
+                             .arg(config.fps);
+    statusBar()->showMessage(QStringLiteral("本地录制中…"), 2000);
+    updateRecordingStatus();
+}
+
+void MainWindow::stopRecording(bool dueToPreviewStop)
+{
+    if (!activePipeline_) {
+        return;
+    }
+
+    auto pipeline = activePipeline_;
+    activePipeline_.reset();
+    pipelineHub_->setPipeline(nullptr);
+    pipeline->stop();
+
+    const VideoPipelineStats finalStats = pipeline->stats();
+    const QString error = pipeline->lastError();
+    const qint64 fileSize = QFileInfo(finalStats.outputPath).exists() ? QFileInfo(finalStats.outputPath).size() : -1;
+    const std::uint64_t dropped = finalStats.rawFramesDropped + finalStats.packetsDropped;
+    const bool wroteData = finalStats.framesEncoded > 0 && finalStats.packetsWritten > 0;
+    const bool ok = error.isEmpty() && wroteData;
+
+    qInfo().noquote() << QStringLiteral("Local recording finished: ok=%1 output=%2 file_bytes=%3 frames_encoded=%4 packets_written=%5 raw_dropped=%6 packet_dropped=%7 timeline_clamps=%8 elapsed=%9s payload_bytes=%10 error=%11")
+                             .arg(ok ? 1 : 0)
+                             .arg(finalStats.outputPath)
+                             .arg(fileSize)
+                             .arg(finalStats.framesEncoded)
+                             .arg(finalStats.packetsWritten)
+                             .arg(finalStats.rawFramesDropped)
+                             .arg(finalStats.packetsDropped)
+                             .arg(finalStats.timelineClamps)
+                             .arg(finalStats.elapsedSeconds, 0, 'f', 2)
+                             .arg(finalStats.bytesWritten)
+                             .arg(error.isEmpty() ? QStringLiteral("none") : error);
+
+    updateRecordingUi();
+    setBoolStyleProperty(recordStatus_, "live", false);
+    setBoolStyleProperty(recordStatus_, "error", !ok);
+    if (ok) {
+        recordStatus_->setText(QStringLiteral("已保存 · 编码 %1 帧 · 丢 %2").arg(finalStats.framesEncoded).arg(dropped));
+    } else {
+        recordStatus_->setText(error.isEmpty() ? QStringLiteral("录制失败 · 未写入帧") : QStringLiteral("录制失败"));
+    }
+
+    if (!error.isEmpty()) {
+        qCritical().noquote() << "Local recording failed:" << error;
+        showError(QStringLiteral("录制失败"), error);
+    } else if (!wroteData && !dueToPreviewStop) {
+        showError(QStringLiteral("录制失败"), QStringLiteral("录制管线没有写出任何视频帧。"));
+    } else if (ok && !dueToPreviewStop) {
+        statusBar()->showMessage(QStringLiteral("本地录制已保存"), 3000);
+    }
+}
+
+void MainWindow::updateRecordingUi()
+{
+    const bool recording = activePipeline_ != nullptr;
+    if (recordButton_) {
+        recordButton_->setText(recording ? QStringLiteral("停止录制") : QStringLiteral("开始录制 FLV"));
+        setBoolStyleProperty(recordButton_, "recording", recording);
+    }
+    if (recordPathEdit_) {
+        recordPathEdit_->setEnabled(!recording);
+    }
+    if (browseButton_) {
+        browseButton_->setEnabled(!recording);
+    }
+    if (recordStatus_) {
+        setBoolStyleProperty(recordStatus_, "live", recording);
+    }
+}
+
+void MainWindow::updateRecordingStatus()
+{
+    if (!activePipeline_ || !recordStatus_) {
+        return;
+    }
+    const VideoPipelineStats stats = activePipeline_->stats();
+    const std::uint64_t dropped = stats.rawFramesDropped + stats.packetsDropped;
+    recordStatus_->setText(QStringLiteral("录制中 · 编码 %1 帧 · 丢 %2").arg(stats.framesEncoded).arg(dropped));
+}
+
 void MainWindow::pullPreviewFrame()
 {
     if (const CaptureFramePtr frame = previewSlot_->takeLatest()) {
@@ -742,6 +1057,9 @@ void MainWindow::refreshStats()
     // and surface the real error instead of displaying a silent frozen frame.
     if (running_ && !capturer_->isRunning()) {
         const QString error = capturer_->lastError();
+        if (activePipeline_) {
+            stopRecording(true);
+        }
         capturer_->stop();
         previewTimer_.stop();
         statsTimer_.stop();
@@ -749,6 +1067,7 @@ void MainWindow::refreshStats()
         applyRunningState(false);
         stats = capturer_->snapshot();
         updateStats(stats);
+        updateRecordingUi();
         if (!error.isEmpty()) {
             qCritical().noquote() << "Capture stopped unexpectedly:" << error;
             showError(QStringLiteral("采集已停止"), error);
@@ -757,6 +1076,15 @@ void MainWindow::refreshStats()
     }
 
     updateStats(stats);
+
+    if (activePipeline_) {
+        if (activePipeline_->hasFailed()) {
+            // Encoder/mux error: stop and surface the real FFmpeg error once.
+            stopRecording(false);
+            return;
+        }
+        updateRecordingStatus();
+    }
 }
 
 void MainWindow::logStats()
@@ -775,6 +1103,17 @@ void MainWindow::logStats()
                              .arg(stats.width)
                              .arg(stats.height)
                              .arg(stats.elapsedSeconds, 0, 'f', 1);
+
+    if (activePipeline_) {
+        const VideoPipelineStats recording = activePipeline_->stats();
+        qInfo().noquote() << QStringLiteral("recording stats encoded=%1 packets_written=%2 raw_dropped=%3 packet_dropped=%4 payload_bytes=%5 elapsed=%6s")
+                                 .arg(recording.framesEncoded)
+                                 .arg(recording.packetsWritten)
+                                 .arg(recording.rawFramesDropped)
+                                 .arg(recording.packetsDropped)
+                                 .arg(recording.bytesWritten)
+                                 .arg(recording.elapsedSeconds, 0, 'f', 1);
+    }
 }
 
 void MainWindow::updateStats(const CaptureStats& stats)
