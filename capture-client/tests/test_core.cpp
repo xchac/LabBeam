@@ -4,6 +4,7 @@
 #include "boundedqueue.h"
 #include "timelineclock.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <iostream>
@@ -83,6 +84,49 @@ void testBoundedQueueCloseWakesBlockedConsumer()
     check(value == -1, "blocked consumer does not get a value");
 }
 
+void testBoundedQueuePeek()
+{
+    BoundedQueue<int> queue(3);
+    check(queue.pushDropOldest(5), "push 5");
+    check(queue.pushDropOldest(6), "push 6");
+    int value = 0;
+    check(queue.peek(value) && value == 5, "peek sees the oldest element");
+    check(queue.size() == 2, "peek does not remove the element");
+    check(queue.pop(value) && value == 5, "pop returns the peeked element");
+    check(queue.peek(value) && value == 6, "peek sees next element");
+    check(queue.pop(value) && value == 6, "pop next element");
+    check(!queue.peek(value), "peek returns false when empty");
+}
+
+void testBoundedQueueWaitThenDropOldest()
+{
+    BoundedQueue<int> queue(1);
+    using namespace std::chrono_literals;
+    check(queue.pushWaitThenDropOldest(1, 5ms), "wait-push 1 fits immediately");
+    check(queue.pushWaitThenDropOldest(2, 5ms), "wait-push 2 waits, then evicts 1");
+    check(queue.dropped() == 1, "timed-out wait-push counts the evicted element");
+    int value = 0;
+    check(queue.pop(value) && value == 2, "newest element kept after wait-drop");
+
+    BoundedQueue<int> blocked(1);
+    check(blocked.pushDropOldest(10), "fill queue");
+    std::atomic<bool> pushResult{false};
+    std::thread producer([&]() {
+        pushResult.store(blocked.pushWaitThenDropOldest(20, 400ms), std::memory_order_relaxed);
+    });
+    std::this_thread::sleep_for(30ms);
+    check(!pushResult.load(std::memory_order_relaxed), "wait-push is still waiting while queue is full");
+    int popped = 0;
+    check(blocked.pop(popped) && popped == 10, "consumer frees one slot");
+    producer.join();
+    check(pushResult.load(std::memory_order_relaxed), "wait-push completes after space is available");
+    check(blocked.pop(value) && value == 20, "second element is accepted without dropping the first");
+    check(blocked.dropped() == 0, "successful wait-push did not drop anything");
+
+    blocked.close();
+    check(!blocked.pushWaitThenDropOldest(30, 5ms), "wait-push rejected after close");
+}
+
 void testTimelineRealTimeAndGaps()
 {
     FrameTimeline timeline;
@@ -112,6 +156,26 @@ void testTimelineClampsDuplicatesAndBackward()
     check(timeline.clampCount() == 0, "reset clears clamp count");
 }
 
+void testTimelineSinceSharedEpoch()
+{
+    FrameTimeline timeline;
+    using Clock = FrameTimeline::Clock;
+    const Clock::time_point base{};
+    const Clock::time_point epoch = base + std::chrono::milliseconds(100);
+
+    check(timeline.timestampSince(epoch, epoch) == 0, "first sample at shared epoch returns 0 without clamping");
+    check(timeline.clampCount() == 0, "first sample at epoch is not a clamp");
+    check(timeline.timestampSince(epoch, base + std::chrono::milliseconds(133)) == 33, "PTS is relative to shared epoch");
+    check(timeline.timestampSince(epoch, base + std::chrono::milliseconds(240)) == 140, "gaps remain relative to epoch");
+    check(timeline.timestampSince(epoch, base + std::chrono::milliseconds(240)) == 141, "duplicate timestamp clamped +1 ms");
+    check(timeline.timestampSince(epoch, base + std::chrono::milliseconds(90)) == 142, "pre-epoch/backward timestamp clamped +1 ms");
+    check(timeline.clampCount() == 2, "two clamps counted in shared-epoch mode");
+
+    timeline.reset();
+    check(timeline.timestampSince(base, base + std::chrono::milliseconds(50)) == 50, "reset allows a new epoch");
+    check(timeline.clampCount() == 0, "reset clears shared-epoch clamp count");
+}
+
 } // namespace
 
 int main()
@@ -119,8 +183,11 @@ int main()
     testBoundedQueueDropOldest();
     testBoundedQueueCloseDrains();
     testBoundedQueueCloseWakesBlockedConsumer();
+    testBoundedQueuePeek();
+    testBoundedQueueWaitThenDropOldest();
     testTimelineRealTimeAndGaps();
     testTimelineClampsDuplicatesAndBackward();
+    testTimelineSinceSharedEpoch();
 
     if (g_failures == 0) {
         std::cout << "All core tests passed.\n";

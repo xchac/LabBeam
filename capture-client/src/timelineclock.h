@@ -28,6 +28,7 @@ public:
         clampCount_ = 0;
     }
 
+    // Legacy 1B mode: the first sampled frame becomes PTS 0.
     std::int64_t timestampMs(Clock::time_point capturedAt)
     {
         if (!started_) {
@@ -39,6 +40,29 @@ public:
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(capturedAt - start_).count();
         if (ms < 0) {
             ms = 0;
+        }
+        if (ms <= lastPtsMs_) {
+            ms = lastPtsMs_ + 1;
+            ++clampCount_;
+        }
+        lastPtsMs_ = ms;
+        return ms;
+    }
+
+    // Stage 1C A/V mode: every stream shares the same pipeline epoch, so the
+    // first video PTS can be a small positive offset instead of 0. Audio uses
+    // the same epoch expressed in samples (base offset + sample count).
+    std::int64_t timestampSince(Clock::time_point epoch, Clock::time_point capturedAt)
+    {
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(capturedAt - epoch).count();
+        if (ms < 0) {
+            ms = 0;
+        }
+        if (!started_) {
+            started_ = true;
+            start_ = epoch;
+            lastPtsMs_ = ms;
+            return ms;
         }
         if (ms <= lastPtsMs_) {
             ms = lastPtsMs_ + 1;
