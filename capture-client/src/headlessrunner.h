@@ -10,7 +10,7 @@ struct HeadlessOptions {
     QRect region;
     int fps = 30;
     int durationSeconds = 10;
-    QString outputPath;
+    QString outputUrl; // local .flv path or rtmp(s):// URL
     int outputWidth = 1280;
     int outputHeight = 720;
     int bitrateKbps = 2500;

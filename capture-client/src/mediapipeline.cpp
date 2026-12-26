@@ -76,6 +76,7 @@ void installFfmpegLogBridge()
     std::call_once(once, []() {
         av_log_set_level(AV_LOG_WARNING);
         av_log_set_callback(ffmpegLogCallback);
+        avformat_network_init();
     });
 }
 
@@ -118,6 +119,13 @@ FitGeometry fitGeometry(int inputWidth, int inputHeight, int outputWidth, int ou
 }
 
 } // namespace
+
+bool isRtmpOutputUrl(const QString& url)
+{
+    const QString trimmed = url.trimmed();
+    return trimmed.startsWith(QStringLiteral("rtmp://"), Qt::CaseInsensitive)
+           || trimmed.startsWith(QStringLiteral("rtmps://"), Qt::CaseInsensitive);
+}
 
 struct MediaPipeline::Impl {
     explicit Impl(MediaPipelineConfig cfg)
@@ -306,7 +314,7 @@ bool MediaPipeline::Impl::start(QString* errorOut)
     }
 
     if (config.outputUrl.trimmed().isEmpty()) {
-        return fail(QStringLiteral("Output path is empty"));
+        return fail(QStringLiteral("Output URL is empty"));
     }
     if (config.outputWidth < 2 || config.outputHeight < 2 || (config.outputWidth & 1) != 0
         || (config.outputHeight & 1) != 0) {
@@ -324,11 +332,18 @@ bool MediaPipeline::Impl::start(QString* errorOut)
         return fail(QStringLiteral("Invalid audio bitrate: %1 kbps").arg(config.audioBitrateKbps));
     }
 
-    // Stage 1C local FLV path. (RTMP URLs are added in the streaming commit.)
-    const QFileInfo outputInfo(config.outputUrl);
-    const QString outputDir = outputInfo.absolutePath();
-    if (!QDir().mkpath(outputDir)) {
-        return fail(QStringLiteral("Cannot create output directory: %1").arg(outputDir));
+    // Local FLV files need their parent directory; RTMP(S) URLs are opened over
+    // the network by libavformat (avformat_network_init in the log bridge).
+    const bool isRtmp = isRtmpOutputUrl(config.outputUrl);
+    if (!isRtmp) {
+        const QFileInfo outputInfo(config.outputUrl);
+        const QString outputDir = outputInfo.absolutePath();
+        if (!QDir().mkpath(outputDir)) {
+            return fail(QStringLiteral("Cannot create output directory: %1").arg(outputDir));
+        }
+    } else if (config.outputUrl.trimmed().compare(QStringLiteral("rtmp://"), Qt::CaseInsensitive) == 0
+               || config.outputUrl.trimmed().compare(QStringLiteral("rtmps://"), Qt::CaseInsensitive) == 0) {
+        return fail(QStringLiteral("RTMP output URL has no host/path: %1").arg(config.outputUrl));
     }
 
     {
@@ -463,7 +478,7 @@ bool MediaPipeline::Impl::start(QString* errorOut)
     if (!(formatCtx->oformat->flags & AVFMT_NOFILE)) {
         ret = avio_open(&formatCtx->pb, outputPathUtf8.constData(), AVIO_FLAG_WRITE);
         if (ret < 0) {
-            return fail(QStringLiteral("Cannot open output file %1: %2").arg(config.outputUrl, ffError(ret)));
+            return fail(QStringLiteral("Cannot open output %1: %2").arg(config.outputUrl, ffError(ret)));
         }
     }
 
@@ -471,7 +486,7 @@ bool MediaPipeline::Impl::start(QString* errorOut)
     if (ret < 0) {
         const QString message = QStringLiteral("avformat_write_header(flv) failed: %1").arg(ffError(ret));
         freeMuxContext(false);
-        return fail(message, true);
+        return fail(message, !isRtmp);
     }
 
     running.store(true, std::memory_order_release);
@@ -964,6 +979,7 @@ MediaPipelineStats MediaPipeline::Impl::snapshot() const
 
     stats.running = running.load(std::memory_order_acquire);
     stats.failed = failed.load(std::memory_order_acquire);
+    stats.live = isRtmpOutputUrl(config.outputUrl);
     stats.outputUrl = config.outputUrl;
 
     const std::int64_t start = startedAtNs.load(std::memory_order_relaxed);

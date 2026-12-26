@@ -9,9 +9,12 @@
 
 namespace labbeam {
 
+// True for rtmp:// and rtmps:// outputs. Local paths (including file://) are
+// written as local FLV files. Shared by the UI, headless CLI and pipeline.
+bool isRtmpOutputUrl(const QString& url);
+
 // Configuration for the media pipeline (stage 1B: video/FLV; stage 1C: add
-// audio + RTMP). A local output is currently selected when outputUrl is a file
-// path; RTMP URLs are handled from stage 1C's streaming commit onward.
+// audio + RTMP). outputUrl is either a local .flv path or an rtmp(s):// URL.
 struct MediaPipelineConfig {
     QString outputUrl;
 
@@ -67,6 +70,7 @@ struct MediaPipelineStats {
     double elapsedSeconds = 0.0;
     bool running = false;
     bool failed = false;
+    bool live = false; // true when outputUrl is RTMP/RTMPS
     QString outputUrl;
 };
 

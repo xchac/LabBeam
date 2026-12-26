@@ -1,6 +1,7 @@
 #include "headlessrunner.h"
 #include "logging.h"
 #include "mainwindow.h"
+#include "mediapipeline.h"
 #include "screencapturer.h"
 
 #include <QApplication>
@@ -54,8 +55,12 @@ int main(int argc, char* argv[])
         QStringLiteral("x,y,w,h"));
     const QCommandLineOption recordOption(
         QStringLiteral("record"),
-        QStringLiteral("Local FLV output path. In GUI mode it prefills the recording path; with --headless it is required."),
+        QStringLiteral("Local FLV output path. In GUI mode it prefills the recording path; in headless mode use it or --rtmp."),
         QStringLiteral("file.flv"));
+    const QCommandLineOption rtmpOption(
+        QStringLiteral("rtmp"),
+        QStringLiteral("Headless RTMP output: room id (resolved to rtmp://127.0.0.1:1935/room_<id>) or a full rtmp(s):// URL."),
+        QStringLiteral("room|url"));
     const QCommandLineOption durationOption(
         QStringLiteral("duration"),
         QStringLiteral("Headless recording duration in seconds (1-3600). Default: 10."),
@@ -75,6 +80,7 @@ int main(int argc, char* argv[])
     parser.addOption(noAutoStartOption);
     parser.addOption(regionOption);
     parser.addOption(recordOption);
+    parser.addOption(rtmpOption);
     parser.addOption(durationOption);
     parser.addOption(headlessOption);
     parser.addOption(noActivateOption);
@@ -125,9 +131,28 @@ int main(int argc, char* argv[])
     }
 
     if (parser.isSet(headlessOption)) {
-        if (options.recordPath.isEmpty()) {
-            qCritical() << "Headless mode requires --record <file.flv>";
+        const bool hasRecord = !options.recordPath.isEmpty();
+        const bool hasRtmp = parser.isSet(rtmpOption) && !parser.value(rtmpOption).trimmed().isEmpty();
+        if (hasRecord == hasRtmp) {
+            qCritical() << "Headless mode requires exactly one of --record <file.flv> or --rtmp <room|url>";
             return 2;
+        }
+        QString headlessOutputUrl;
+        if (hasRtmp) {
+            const QString rawTarget = parser.value(rtmpOption).trimmed();
+            if (labbeam::isRtmpOutputUrl(rawTarget)) {
+                headlessOutputUrl = rawTarget;
+            } else {
+                static const QRegularExpression roomExpression(QStringLiteral("^[A-Za-z0-9_-]{1,32}$"));
+                if (!roomExpression.match(rawTarget).hasMatch()) {
+                    qCritical().noquote() << "Invalid RTMP room id (expected [A-Za-z0-9_-]{1,32}) or full rtmp(s):// URL:"
+                                          << rawTarget;
+                    return 2;
+                }
+                headlessOutputUrl = QStringLiteral("rtmp://127.0.0.1:1935/room_%1").arg(rawTarget);
+            }
+        } else {
+            headlessOutputUrl = options.recordPath;
         }
         bool durationOk = false;
         const int durationSeconds = parser.value(durationOption).toInt(&durationOk);
@@ -152,11 +177,11 @@ int main(int argc, char* argv[])
         headless.region = region;
         headless.fps = options.fps;
         headless.durationSeconds = durationSeconds;
-        headless.outputPath = options.recordPath;
+        headless.outputUrl = headlessOutputUrl;
         headless.audioEnabled = options.audioEnabled;
         qInfo().noquote() << QStringLiteral("LabBeamCapture %1: headless run, output=%2 region=%3,%4 %5x%6 fps=%7 duration=%8s audio=%9")
                                  .arg(QStringLiteral(LABBEAM_VERSION))
-                                 .arg(headless.outputPath)
+                                 .arg(headless.outputUrl)
                                  .arg(region.x())
                                  .arg(region.y())
                                  .arg(region.width())
@@ -165,6 +190,10 @@ int main(int argc, char* argv[])
                                  .arg(headless.durationSeconds)
                                  .arg(headless.audioEnabled ? QStringLiteral("on") : QStringLiteral("off"));
         return labbeam::runHeadless(headless);
+    }
+
+    if (parser.isSet(rtmpOption)) {
+        qWarning() << "--rtmp is currently wired for --headless only; use the GUI output target selector for streaming.";
     }
 
     labbeam::MainWindow window(options);

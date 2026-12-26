@@ -21,10 +21,11 @@ using Clock = std::chrono::steady_clock;
 
 int runHeadless(const HeadlessOptions& options)
 {
-    if (options.outputPath.trimmed().isEmpty()) {
-        qCritical() << "Headless mode requires --record <file.flv>";
+    if (options.outputUrl.trimmed().isEmpty()) {
+        qCritical() << "Headless mode requires --record <file.flv> or --rtmp <room|url>";
         return 2;
     }
+    const bool isLive = isRtmpOutputUrl(options.outputUrl);
     if (options.durationSeconds <= 0 || options.durationSeconds > 3600) {
         qCritical().noquote() << "Invalid headless duration (expected 1-3600 seconds):" << options.durationSeconds;
         return 2;
@@ -39,7 +40,7 @@ int runHeadless(const HeadlessOptions& options)
     }
 
     MediaPipelineConfig config;
-    config.outputUrl = options.outputPath;
+    config.outputUrl = options.outputUrl;
     config.inputWidth = options.region.width();
     config.inputHeight = options.region.height();
     config.outputWidth = options.outputWidth;
@@ -67,8 +68,9 @@ int runHeadless(const HeadlessOptions& options)
         return 1;
     }
 
-    qInfo().noquote() << QStringLiteral("Headless recording started: output=%1 region=%2,%3 %4x%5 fps=%6 duration=%7s output_size=%8x%9 bitrate=%10kbps audio=%11")
-                             .arg(options.outputPath)
+    qInfo().noquote() << QStringLiteral("Headless output started: mode=%1 output=%2 region=%3,%4 %5x%6 fps=%7 duration=%8s output_size=%9x%10 bitrate=%11kbps audio=%12")
+                             .arg(isLive ? QStringLiteral("rtmp") : QStringLiteral("local-flv"))
+                             .arg(options.outputUrl)
                              .arg(options.region.x())
                              .arg(options.region.y())
                              .arg(options.region.width())
@@ -126,14 +128,16 @@ int runHeadless(const HeadlessOptions& options)
     const CaptureStats captureStats = capturer.snapshot();
     const MediaPipelineStats videoStats = pipeline->stats();
     const QString pipelineError = pipeline->lastError();
-    const QFileInfo fileInfo(options.outputPath);
-    const qint64 fileSize = fileInfo.exists() ? fileInfo.size() : -1;
+    const QFileInfo fileInfo(options.outputUrl);
+    const qint64 fileSize = isLive ? -1 : (fileInfo.exists() ? fileInfo.size() : -1);
+    const bool outputOk = isLive || fileSize > 0;
     const bool ok = !captureStoppedEarly && pipelineError.isEmpty() && captureStats.frames > 0
-                    && videoStats.framesEncoded > 0 && videoStats.packetsWritten > 0 && fileSize > 0;
+                    && videoStats.framesEncoded > 0 && videoStats.packetsWritten > 0 && outputOk;
 
-    qInfo().noquote() << QStringLiteral("Headless recording finished: ok=%1 output=%2 file_bytes=%3 capture_frames=%4 encoded_frames=%5 packets_written=%6 raw_dropped=%7 packet_dropped=%8 audio_active=%9 audio_frames=%10 audio_packets=%11 audio_pcm_dropped=%12 timeline_clamps=%13 elapsed=%14s avg_capture_ms=%15 error=%16 audio_error=%17")
+    qInfo().noquote() << QStringLiteral("Headless session finished: ok=%1 mode=%2 output=%3 file_bytes=%4 capture_frames=%5 encoded_frames=%6 packets_written=%7 raw_dropped=%8 packet_dropped=%9 audio_active=%10 audio_frames=%11 audio_packets=%12 audio_pcm_dropped=%13 timeline_clamps=%14 elapsed=%15s avg_capture_ms=%16 error=%17 audio_error=%18")
                              .arg(ok ? 1 : 0)
-                             .arg(options.outputPath)
+                             .arg(isLive ? QStringLiteral("rtmp") : QStringLiteral("local-flv"))
+                             .arg(options.outputUrl)
                              .arg(fileSize)
                              .arg(captureStats.frames)
                              .arg(videoStats.framesEncoded)
