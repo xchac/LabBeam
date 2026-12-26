@@ -8,9 +8,9 @@
 
 namespace labbeam {
 
-// Thread-safe bridge between the capture callback and an optional recording
-// pipeline. The capture callback holds a shared_ptr to this hub for its whole
-// lifetime; the UI may attach/detach a pipeline at any time.
+// 采集回调与可选录制管线之间的线程安全桥接。
+// 采集回调在其整个生命周期内持有指向本 hub 的 shared_ptr；
+// UI 可随时挂载或卸载管线。
 class FramePipelineHub {
 public:
     void setPipeline(std::shared_ptr<MediaPipeline> pipeline)

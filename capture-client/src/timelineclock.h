@@ -5,17 +5,15 @@
 
 namespace labbeam {
 
-// Video timeline for stage 1B.
+// 阶段 1B 的视频时间轴。
 //
-// FLV/RTMP timestamps use a 1 ms time base. The first encoded frame becomes
-// PTS 0; every later frame uses its capturedAt timestamp relative to that
-// first frame. Dropped or delayed captures therefore appear as real gaps in
-// the output timeline instead of being compressed into "frame index / fps".
+// FLV/RTMP 时间戳使用 1 ms 时基。第一帧编码帧的 PTS 为 0；之后每帧都使用
+// 相对于第一帧的 capturedAt 时间戳。因此被丢弃或延迟的采集会在输出时间轴上
+// 表现为真实间隙，而不会被压缩成“帧序号 / fps”。
 //
-// If two capture timestamps land on the same millisecond (or go backwards),
-// the second timestamp is clamped to last + 1 ms so muxers never see a
-// non-monotonic PTS. That should be rare at 30/60/120 fps; the clamp count is
-// exposed for diagnostics.
+// 如果两个采集时间戳落在同一毫秒（或时间倒退），第二个时间戳会被钳制为
+// last + 1 ms，确保 muxer 不会看到非单调的 PTS。在 30/60/120 fps 下这种情况
+// 应很少出现；钳制次数会暴露出来供诊断使用。
 class FrameTimeline {
 public:
     using Clock = std::chrono::steady_clock;
@@ -28,7 +26,7 @@ public:
         clampCount_ = 0;
     }
 
-    // Legacy 1B mode: the first sampled frame becomes PTS 0.
+    // 旧版 1B 模式：第一帧被采样的帧成为 PTS 0。
     std::int64_t timestampMs(Clock::time_point capturedAt)
     {
         if (!started_) {
@@ -49,9 +47,9 @@ public:
         return ms;
     }
 
-    // Stage 1C A/V mode: every stream shares the same pipeline epoch, so the
-    // first video PTS can be a small positive offset instead of 0. Audio uses
-    // the same epoch expressed in samples (base offset + sample count).
+    // 阶段 1C 音视频模式：所有流共享同一个管线 epoch，因此首个视频 PTS
+    // 可以是较小的正偏移而不必为 0。音频用采样数表示同一 epoch
+    // （基础偏移 + 采样数）。
     std::int64_t timestampSince(Clock::time_point epoch, Clock::time_point capturedAt)
     {
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(capturedAt - epoch).count();

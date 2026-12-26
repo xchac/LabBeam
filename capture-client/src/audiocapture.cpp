@@ -81,7 +81,7 @@ bool AudioCapture::start(ChunkCallback callback, QString* error)
     }
 
     auto source = std::make_unique<QAudioSource>(device, format);
-    source->setBufferSize(static_cast<qsizetype>(format.bytesForDuration(100000))); // ~100 ms
+    source->setBufferSize(static_cast<qsizetype>(format.bytesForDuration(100000))); // 约 100 ms
 
     impl_->deviceName = device.description();
     impl_->callback = std::move(callback);
@@ -94,7 +94,7 @@ bool AudioCapture::start(ChunkCallback callback, QString* error)
         }
         state->chunks.fetch_add(1, std::memory_order_relaxed);
         state->samples.fetch_add(static_cast<std::uint64_t>(buffer.size()), std::memory_order_relaxed);
-        // The callback span only lives for the duration of the call; copy it.
+        // 回调传入的 span 仅在本次调用期间有效，因此需要复制。
         const QByteArray pcm(reinterpret_cast<const char*>(buffer.data()),
                              static_cast<qsizetype>(buffer.size() * static_cast<qsizetype>(sizeof(int16_t))));
         state->callback(pcm);

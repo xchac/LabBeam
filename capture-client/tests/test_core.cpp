@@ -1,5 +1,5 @@
-// Small, dependency-free tests for the pieces that do not need FFmpeg/Qt.
-// Run through CTest: ctest --test-dir capture-client/build --output-on-failure
+// 针对不依赖 FFmpeg/Qt 的模块的小型无依赖测试。
+// 通过 CTest 运行：ctest --test-dir capture-client/build --output-on-failure
 
 #include "boundedqueue.h"
 #include "timelineclock.h"
@@ -76,7 +76,7 @@ void testBoundedQueueCloseWakesBlockedConsumer()
         popResult = queue.pop(value);
     });
 
-    // Give the consumer time to block, then close without pushing anything.
+    // 给消费者留出进入阻塞的时间，然后在不推入任何元素的情况下关闭队列。
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     queue.close();
     consumer.join();

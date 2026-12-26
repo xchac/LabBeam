@@ -10,15 +10,15 @@
 
 namespace labbeam {
 
-// A capture request. region is expressed in physical pixels of the primary
-// screen (origin at the primary screen's top-left). Stage 1A has no scaling yet.
+// 采集请求。region 使用主屏幕的物理像素坐标（原点为主屏幕左上角）。
+// 阶段 1A 尚未实现缩放。
 struct CaptureConfig {
     QRect region;
     int targetFps = 30;
 };
 
-// A snapshot of capture-loop counters. All values are real measurements from
-// the running capture thread; nothing here is a fixed or promised metric.
+// 采集循环计数器的快照。所有数值均来自运行中的采集线程的真实测量，
+// 并非固定值或承诺的指标。
 struct CaptureStats {
     std::uint64_t attempts = 0;
     std::uint64_t frames = 0;
@@ -31,11 +31,10 @@ struct CaptureStats {
     int targetFps = 0;
 };
 
-// One raw desktop frame. image is QImage::Format_RGB32, top-down.
-// capturedAt is taken at the start of the grab (when the screen content is
-// sampled). Stage 1B turns it into the real-time video PTS; using the sample
-// time instead of the completion time avoids adding grab-duration jitter to
-// the timeline.
+// 一帧原始桌面图像。image 为 QImage::Format_RGB32，自上而下存储。
+// capturedAt 记录抓屏开始（即采样屏幕内容）的时刻。阶段 1B 会把它转换为
+// 实时视频 PTS；采用采样时刻而非完成时刻，可以避免把抓屏耗时抖动
+// 带入时间轴。
 struct CaptureFrame {
     QImage image;
     std::chrono::steady_clock::time_point capturedAt;
@@ -44,8 +43,8 @@ struct CaptureFrame {
 
 using CaptureFramePtr = std::shared_ptr<const CaptureFrame>;
 
-// Primary screen geometry in physical pixels. Returns an empty QRect if the
-// Windows desktop metrics are unavailable (for example, no interactive desktop).
+// 主屏幕的物理像素几何尺寸。若 Windows 桌面度量不可用
+// （例如没有交互式桌面），返回空 QRect。
 QRect primaryScreenPhysicalRect();
 
 } // namespace labbeam

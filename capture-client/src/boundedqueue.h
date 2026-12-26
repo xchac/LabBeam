@@ -10,23 +10,21 @@
 
 namespace labbeam {
 
-// A bounded, thread-safe queue for the real-time media pipeline.
+// 用于实时媒体管线的有界线程安全队列。
 //
-// Policy for stage 1B:
-//  - Video producers never block. If the queue is full, the oldest element is
-//    discarded and counted; the newest element is kept. Stale screen frames or
-//    encoded packets are less useful than the newest ones.
-//  - Audio packets use pushWaitThenDropOldest(): wait briefly for space (so a
-//    transient muxer/network stall does not immediately create an audible gap),
-//    then drop the oldest element if still full. Never blocks indefinitely.
-//  - Consumers wait until an element exists. close() wakes them; after close
-//    they drain the remaining elements, then pop() returns false.
-//  - pushDropOldest()/pushWaitThenDropOldest() return false once closed.
-//  - peek() is used by the mux scheduler to compare video/audio DTS before
-//    choosing which packet to write next.
+// 阶段 1B 的策略：
+//  - 视频生产者永不阻塞。队列满时丢弃最旧的元素并计数，保留最新的元素。
+//    过期的屏幕帧或已编码数据包不如最新的有用。
+//  - 音频数据包使用 pushWaitThenDropOldest()：短暂等待空位（避免 muxer 或
+//    网络的瞬时卡顿立刻造成可听见的间隙），若仍然满则丢弃最旧的元素。
+//    绝不无限阻塞。
+//  - 消费者等待元素出现。close() 会唤醒它们；关闭后消费者先排空剩余元素，
+//    随后 pop() 返回 false。
+//  - 队列关闭后 pushDropOldest()/pushWaitThenDropOldest() 返回 false。
+//  - mux 调度器用 peek() 比较视频/音频 DTS，再决定下一个写入哪个数据包。
 //
-// Stage 1C may add an audio queue with a different policy (short backpressure
-// before dropping), which is why the queue itself does not hard-code semantics.
+// 阶段 1C 可能新增采用不同策略的音频队列（丢弃前先短暂背压），
+// 因此队列本身不写死语义。
 template <typename T>
 class BoundedQueue {
 public:
@@ -55,9 +53,9 @@ public:
         return true;
     }
 
-    // Audio-style bounded push: wait up to timeout for space, then drop the
-    // oldest element if still full. Used for AAC packets; PCM chunks from the
-    // real-time audio callback use pushDropOldest() and never wait.
+    // 音频风格的有界入队：最多等待 timeout 以获取空位，若仍然满则丢弃最旧的
+    // 元素。用于 AAC 数据包；实时音频回调产生的 PCM 数据块使用
+    // pushDropOldest()，从不等待。
     template <typename Rep, typename Period>
     bool pushWaitThenDropOldest(T value, std::chrono::duration<Rep, Period> timeout)
     {
@@ -79,7 +77,7 @@ public:
         return true;
     }
 
-    // Waits for an element. Returns false when the queue is closed and drained.
+    // 等待一个元素。队列已关闭且排空时返回 false。
     bool pop(T& out)
     {
         std::unique_lock<std::mutex> lock(mutex_);
@@ -94,9 +92,9 @@ public:
         return true;
     }
 
-    // Copies the oldest element without removing it. Returns false if empty.
-    // With one consumer per queue (the mux thread), peek() followed by pop()
-    // cannot observe a different front element.
+    // 复制最旧的元素但不移除它。队列为空时返回 false。
+    // 每个队列只有一个消费者（mux 线程），因此 peek() 之后再 pop()
+    // 不会看到不同的队首元素。
     bool peek(T& out) const
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -107,7 +105,7 @@ public:
         return true;
     }
 
-    // Producers stop calling push after close. Consumers drain remaining items.
+    // 关闭后生产者不再调用 push；消费者继续排空剩余元素。
     void close()
     {
         {
@@ -138,8 +136,8 @@ public:
         return capacity_;
     }
 
-    // Number of elements evicted because the queue was full. Elements not
-    // pushed because the queue was already closed are not counted here.
+    // 因队列已满而被淘汰的元素数量。因队列已关闭而未能入队的元素
+    // 不计入此数。
     std::uint64_t dropped() const
     {
         std::lock_guard<std::mutex> lock(mutex_);

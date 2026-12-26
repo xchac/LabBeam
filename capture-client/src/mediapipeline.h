@@ -9,16 +9,16 @@
 
 namespace labbeam {
 
-// True for rtmp:// and rtmps:// outputs. Local paths (including file://) are
-// written as local FLV files. Shared by the UI, headless CLI and pipeline.
+// 对 rtmp:// 和 rtmps:// 输出返回 true。本地路径（包括 file://）会写成本地
+// FLV 文件。UI、无头 CLI 和管线共用此函数。
 bool isRtmpOutputUrl(const QString& url);
 
-// Configuration for the media pipeline (stage 1B: video/FLV; stage 1C: add
-// audio + RTMP). outputUrl is either a local .flv path or an rtmp(s):// URL.
+// 媒体管线配置（阶段 1B：视频/FLV；阶段 1C：增加音频 + RTMP）。
+// outputUrl 可以是本地 .flv 路径或 rtmp(s):// URL。
 struct MediaPipelineConfig {
     QString outputUrl;
 
-    // Optional expected input size. When 0 it is taken from the first frame.
+    // 可选的预期输入尺寸。为 0 时取第一帧的尺寸。
     int inputWidth = 0;
     int inputHeight = 0;
 
@@ -27,25 +27,25 @@ struct MediaPipelineConfig {
     int fps = 30;
     int bitrateKbps = 2500;
 
-    // Stage 1C audio: default microphone, 48 kHz / stereo / Int16 -> AAC.
-    // Audio is best-effort: if capture or encoder setup fails, video continues
-    // and audioError explains why.
+    // 阶段 1C 音频：默认麦克风，48 kHz / 立体声 / Int16 -> AAC。
+    // 音频是尽力而为的：采集或编码器初始化失败时视频继续，
+    // 具体原因由 audioError 说明。
     bool audioEnabled = true;
     int audioBitrateKbps = 128;
 
     std::size_t rawQueueCapacity = 8;
-    std::size_t packetQueueCapacity = 32;      // video packets
-    std::size_t pcmQueueCapacity = 64;         // microphone chunks
-    std::size_t audioPacketQueueCapacity = 32; // AAC packets
+    std::size_t packetQueueCapacity = 32;      // 视频数据包
+    std::size_t pcmQueueCapacity = 64;         // 麦克风数据块
+    std::size_t audioPacketQueueCapacity = 32; // AAC 数据包
 };
 
 struct MediaPipelineStats {
-    // Video path (GDI -> raw frames -> H.264).
+    // 视频路径（GDI -> 原始帧 -> H.264）。
     std::uint64_t rawFramesSubmitted = 0;
     std::uint64_t rawFramesDropped = 0;
     std::uint64_t framesEncoded = 0;
 
-    // Audio path (microphone -> PCM -> AAC).
+    // 音频路径（麦克风 -> PCM -> AAC）。
     bool audioRequested = false;
     bool audioActive = false;
     QString audioDevice;
@@ -53,13 +53,13 @@ struct MediaPipelineStats {
     std::uint64_t audioChunks = 0;
     std::uint64_t audioPcmDropped = 0;
     std::uint64_t audioFramesEncoded = 0;
-    double audioLevel = 0.0; // peak of the last PCM chunk, 0.0..1.0
+    double audioLevel = 0.0; // 最近一个 PCM 数据块的峰值，范围 0.0..1.0
 
-    // Packet queues + muxer. Totals include both video and audio streams.
+    // 数据包队列 + muxer。合计值包含视频流和音频流。
     std::uint64_t packetsEnqueued = 0;
     std::uint64_t packetsDropped = 0;
     std::uint64_t packetsWritten = 0;
-    std::uint64_t bytesWritten = 0; // payload bytes (all streams)
+    std::uint64_t bytesWritten = 0; // 负载字节数（所有流）
     std::uint64_t videoPacketsDropped = 0;
     std::uint64_t audioPacketsDropped = 0;
     std::uint64_t videoPacketsWritten = 0;
@@ -70,34 +70,33 @@ struct MediaPipelineStats {
     double elapsedSeconds = 0.0;
     bool running = false;
     bool failed = false;
-    bool live = false; // true when outputUrl is RTMP/RTMPS
+    bool live = false; // outputUrl 为 RTMP/RTMPS 时为 true
     QString outputUrl;
 };
 
-// Capture-frame + microphone -> H.264/AAC -> FLV file (RTMP added in stage 1C).
+// 采集帧 + 麦克风 -> H.264/AAC -> FLV 文件（阶段 1C 增加 RTMP）。
 //
-// Thread model:
-//   capture thread -> raw video frames (bounded 8, drop-oldest) -> video encoder
-//   Qt audio thread -> PCM chunks (bounded 64, drop-oldest) -> audio encoder
-//   video/audio encoder threads -> video/audio packet queues (bounded 32;
-//       video drops oldest immediately, audio waits ~20 ms then drops oldest)
-//   mux thread -> peeks both packet queues, writes the smaller DTS first,
-//       owns the single AVFormatContext, writes FLV trailer and closes output.
+// 线程模型：
+//   采集线程 -> 原始视频帧（容量 8，丢弃最旧）-> 视频编码器
+//   Qt 音频线程 -> PCM 数据块（容量 64，丢弃最旧）-> 音频编码器
+//   视频/音频编码线程 -> 视频/音频数据包队列（容量 32；
+//       视频立即丢弃最旧，音频等待约 20 ms 后再丢弃最旧）
+//   mux 线程 -> 查看两个数据包队列的队首，先写入 DTS 较小者，
+//       独占唯一的 AVFormatContext，写入 FLV trailer 并关闭输出。
 //
-// A/V timing: with audio active, video PTS = (sampledAt - pipeline epoch) in a
-// 1 ms base and audio PTS = base sample offset + encoded samples in a 1/48000
-// base. With audio disabled/unavailable, video keeps the stage 1B rule (first
-// frame = PTS 0). B-frames are disabled so DTS = PTS.
+// 音视频时间：音频启用时，视频 PTS = (sampledAt - 管线 epoch)，时基 1 ms；
+// 音频 PTS = 基础采样偏移 + 已编码采样数，时基 1/48000。音频被禁用或不可用时，
+// 视频沿用阶段 1B 的规则（首帧 = PTS 0）。B 帧已禁用，因此 DTS = PTS。
 //
-// Fallback (drain) policy on stop():
-//   close raw video + PCM inputs, stop the microphone callback, let encoders
-//   drain/flush (libx264 + native AAC), close packet queues, let the muxer write
-//   remaining packets and the trailer, then join. Audio failures do not abort
-//   the video stream; fatal FFmpeg errors are reported via lastError().
+// stop() 的降级（drain）策略：
+//   关闭原始视频 + PCM 输入，停止麦克风回调，让编码器排空/刷新
+//   （libx264 + 原生 AAC），关闭数据包队列，让 muxer 写完剩余数据包和
+//   trailer，然后 join。音频失败不会中止视频流；致命的 FFmpeg 错误
+//   通过 lastError() 报告。
 //
-// A MediaPipeline instance is one-shot: create a new instance per session. The
-// class is thread-safe for submitFrame() calls from the capture thread and
-// start()/stop()/stats() from the owning GUI/main thread.
+// MediaPipeline 实例只能使用一次：每个会话创建一个新实例。该类别对
+// 采集线程调用 submitFrame()、以及所属 GUI/主线程调用 start()/stop()/stats()
+// 是线程安全的。
 class MediaPipeline {
 public:
     explicit MediaPipeline(MediaPipelineConfig config);
@@ -106,16 +105,16 @@ public:
     MediaPipeline(const MediaPipeline&) = delete;
     MediaPipeline& operator=(const MediaPipeline&) = delete;
 
-    // Opens encoders/output, starts microphone capture, then begins encoding
-    // and muxing. Returns false and sets *error (if non-null) on fatal failure.
+    // 打开编码器与输出，启动麦克风采集，然后开始编码与封装。
+    // 发生致命失败时返回 false，并在 error 非空时写入 *error。
     bool start(QString* error = nullptr);
 
-    // Called from the capture thread; never blocks. Returns false if the
-    // pipeline is no longer accepting frames (closed/finished).
+    // 由采集线程调用；永不阻塞。若管线已不再接收帧（已关闭/已结束）
+    // 则返回 false。
     bool submitFrame(const CaptureFramePtr& frame);
 
-    // Stops accepting inputs, drains/flushes, writes the trailer and joins all
-    // worker threads. Idempotent; must be called from the owning main thread.
+    // 停止接收输入，排空/刷新，写入 trailer 并 join 所有工作线程。
+    // 幂等；必须在所属主线程中调用。
     void stop();
 
     bool isRunning() const;

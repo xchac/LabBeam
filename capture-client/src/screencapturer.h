@@ -12,15 +12,14 @@
 
 namespace labbeam {
 
-// Captures the primary desktop with Win32 GDI BitBlt on its own thread.
+// 在独立线程中使用 Win32 GDI BitBlt 采集主桌面。
 //
-// Design notes:
-//  - No Qt widget is touched from the worker thread; the only cross-thread
-//    boundary is the frame callback and atomic counters.
-//  - The callback runs on the capture thread and must not block. Stage 1A's
-//    callback just publishes into a single-slot preview store.
-//  - This is deliberately a dedicated capture thread so stage 1B can put a
-//    bounded queue between capture and video encoding without restructuring.
+// 设计说明：
+//  - 工作线程不接触任何 Qt 控件；唯一的跨线程边界是帧回调与原子计数器。
+//  - 回调运行在采集线程上，不得阻塞。阶段 1A 的回调只是把帧发布到
+//    单槽预览存储。
+//  - 特意使用独立的采集线程，以便阶段 1B 无需重构即可在采集与视频编码
+//    之间加入有界队列。
 class ScreenCapturer {
 public:
     using FrameCallback = std::function<void(const CaptureFramePtr&)>;

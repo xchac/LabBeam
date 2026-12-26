@@ -30,12 +30,11 @@ QString win32Error(const QString& what, DWORD code)
     return QStringLiteral("%1 (Win32 error %2)").arg(what).arg(static_cast<qulonglong>(code));
 }
 
-// Owns the GDI resources for one capture region.
+// 持有一个采集区域的 GDI 资源。
 //
-// CreateDIBSection + BitBlt is used instead of GetDIBits: the destination DIB
-// memory is written directly by GDI, so each frame is one BitBlt plus one copy
-// into a QImage. The bitmap stays selected into the memory DC for the whole
-// capture loop.
+// 这里使用 CreateDIBSection + BitBlt 而非 GetDIBits：目标 DIB 内存由 GDI
+// 直接写入，因此每帧只需一次 BitBlt 加一次拷贝到 QImage。整个采集循环期间，
+// 位图始终保持选入内存 DC。
 class GdiScreenGrabber {
 public:
     explicit GdiScreenGrabber(const QRect& region)
@@ -67,7 +66,7 @@ public:
         BITMAPINFO bitmapInfo{};
         bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
         bitmapInfo.bmiHeader.biWidth = region_.width();
-        bitmapInfo.bmiHeader.biHeight = -region_.height(); // top-down DIB
+        bitmapInfo.bmiHeader.biHeight = -region_.height(); // 自顶向下的 DIB
         bitmapInfo.bmiHeader.biPlanes = 1;
         bitmapInfo.bmiHeader.biBitCount = 32;
         bitmapInfo.bmiHeader.biCompression = BI_RGB;
@@ -97,16 +96,16 @@ public:
         return true;
     }
 
-    // Grabs one frame into image. Returns false and fills error on GDI failure
-    // (for example when the desktop is locked or the session is disconnected).
+    // 抓取一帧到 image。GDI 失败时返回 false 并写入 error
+    // （例如桌面已锁定或会话已断开）。
     bool grab(QImage& image, QString* error)
     {
         SetLastError(0);
         BOOL bitBltOk = BitBlt(memoryDc_, 0, 0, region_.width(), region_.height(), screenDc_,
                                region_.x(), region_.y(), SRCCOPY | CAPTUREBLT);
         if (!bitBltOk) {
-            // CAPTUREBLT is not supported by every remote/display driver; a
-            // plain SRCCOPY still captures the normal desktop in most cases.
+            // 并非所有远程/显示驱动都支持 CAPTUREBLT；大多数情况下
+            // 普通的 SRCCOPY 仍能采集正常桌面。
             SetLastError(0);
             bitBltOk = BitBlt(memoryDc_, 0, 0, region_.width(), region_.height(), screenDc_,
                               region_.x(), region_.y(), SRCCOPY);
@@ -124,8 +123,8 @@ public:
             return false;
         }
 
-        // DIB is B,G,R,X with no guaranteed alpha; QImage::Format_RGB32 expects
-        // opaque pixels (0xffRRGGBB), so set the alpha byte while copying rows.
+        // DIB 为 B,G,R,X 排列且 alpha 无保证；QImage::Format_RGB32 要求
+        // 不透明像素（0xffRRGGBB），因此在拷贝行时把 alpha 字节置位。
         const int sourceStride = region_.width() * 4;
         const auto* source = static_cast<const uchar*>(dibBits_);
         for (int y = 0; y < region_.height(); ++y) {
@@ -195,7 +194,7 @@ bool ScreenCapturer::start(const CaptureConfig& config, FrameCallback onFrame)
         return false;
     }
     if (worker_.joinable()) {
-        stop(); // finish a previous run that ended on its own (for example a fatal GDI error)
+        stop(); // 收尾上一次自行结束的运行（例如致命的 GDI 错误）
     }
 
     if (config.region.width() <= 0 || config.region.height() <= 0 || config.region.x() < 0
@@ -246,8 +245,8 @@ void ScreenCapturer::stop()
 {
     stopRequested_.store(true, std::memory_order_release);
     if (worker_.joinable()) {
-        // stop() is only called from the owning (GUI) thread. Guard against an
-        // accidental self-join so a bug cannot deadlock the process.
+        // stop() 只会从所属（GUI）线程调用。这里防范误自 join，
+        // 以免缺陷导致进程死锁。
         if (worker_.get_id() == std::this_thread::get_id()) {
             return;
         }
@@ -336,8 +335,8 @@ void ScreenCapturer::threadMain(CaptureConfig config, FrameCallback onFrame)
 
             auto frame = std::make_shared<CaptureFrame>();
             frame->image = std::move(image);
-            // PTS follows the sampling instant; grab duration stays in the
-            // capture-time statistic and does not stretch the timeline.
+            // PTS 以采样时刻为准；抓屏耗时只计入采集耗时统计，
+            // 不会拉长时间轴。
             frame->capturedAt = frameStart;
             frame->sequence = sequence;
 
@@ -357,10 +356,10 @@ void ScreenCapturer::threadMain(CaptureConfig config, FrameCallback onFrame)
             }
         }
 
-        // Monotonic pacing with a hard "don't replay missed ticks" rule:
-        // if a grab overran, start the next cadence from now instead of
-        // emitting a burst of catch-up frames. PTS in stage 1B comes from
-        // capturedAt, so skipped ticks stay real gaps on the timeline.
+        // 单调节拍控制，并严格执行“不补播错过的节拍”：如果某次抓屏超时，
+        // 就从当前时刻重新开始下一节拍，而不是突发补发追赶帧。
+        // 阶段 1B 的 PTS 来自 capturedAt，因此跳过的节拍会在时间轴上
+        // 保留为真实间隙。
         nextTick += interval;
         const auto afterGrab = Clock::now();
         if (nextTick < afterGrab) {

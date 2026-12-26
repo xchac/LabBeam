@@ -8,14 +8,13 @@
 
 namespace labbeam {
 
-// A single-slot "latest frame" store between the capture thread and the GUI.
+// 采集线程与 GUI 之间的单槽“最新帧”存储。
 //
-// Why not a queue or a normal Qt signal here?
-//  - Preview is best-effort. If the GUI is busy, the newest desktop frame is
-//    more useful than replaying stale frames; stage 1A has no unbounded signal
-//    backlog and a slow UI cannot stall the capture thread.
-//  - The future encode path gets its own bounded queue in stage 1B; preview
-//    and encoding must not share one drop policy.
+// 这里为什么不使用队列或普通 Qt 信号？
+//  - 预览是尽力而为的。如果 GUI 忙碌，最新的桌面帧比回放过期帧更有用；
+//    阶段 1A 不会产生无界的信号积压，慢速 UI 也不会拖住采集线程。
+//  - 后续的编码路径在阶段 1B 会有自己的有界队列；预览与编码不能共用
+//    同一套丢弃策略。
 class LatestFrameSlot {
 public:
     void submit(CaptureFramePtr frame)
@@ -25,7 +24,7 @@ public:
         ++generation_;
     }
 
-    // Returns a new frame only when one has arrived since the previous call.
+    // 仅当自上次调用以来有新帧到达时才返回该帧。
     CaptureFramePtr takeLatest()
     {
         std::lock_guard<std::mutex> lock(mutex_);

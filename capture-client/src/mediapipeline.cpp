@@ -100,8 +100,8 @@ struct FitGeometry {
     int offsetY = 0;
 };
 
-// Letterbox the captured image into the fixed output size. Keeps aspect ratio
-// and uses even coordinates so YUV 4:2:0 chroma planes stay aligned.
+// 把采集图像按比例加黑边（letterbox）缩放到固定输出尺寸。
+// 保持宽高比，并使用偶数坐标，使 YUV 4:2:0 色度平面保持对齐。
 FitGeometry fitGeometry(int inputWidth, int inputHeight, int outputWidth, int outputHeight)
 {
     FitGeometry geometry;
@@ -139,11 +139,11 @@ struct MediaPipeline::Impl {
 
     MediaPipelineConfig config;
 
-    // Inputs: capture frames (video) and PCM chunks (audio).
+    // 输入：采集帧（视频）与 PCM 数据块（音频）。
     BoundedQueue<CaptureFramePtr> rawQueue;
     BoundedQueue<QByteArray> pcmQueue;
 
-    // Outputs of the encoders, consumed by the mux thread.
+    // 编码器的输出，由 mux 线程消费。
     BoundedQueue<PacketPtr> videoPacketQueue;
     BoundedQueue<PacketPtr> audioPacketQueue;
 
@@ -157,7 +157,7 @@ struct MediaPipeline::Impl {
     std::atomic<bool> running{false};
     std::atomic<bool> failed{false};
 
-    // Video counters.
+    // 视频计数器。
     std::atomic<std::uint64_t> rawFramesSubmitted{0};
     std::atomic<std::uint64_t> framesEncoded{0};
     std::atomic<std::uint64_t> videoPacketsEnqueued{0};
@@ -165,7 +165,7 @@ struct MediaPipeline::Impl {
     std::atomic<std::uint64_t> videoBytesWritten{0};
     std::atomic<std::uint64_t> timelineClamps{0};
 
-    // Audio counters.
+    // 音频计数器。
     std::atomic<std::uint64_t> audioChunksCaptured{0};
     std::atomic<std::uint64_t> audioFramesEncoded{0};
     std::atomic<std::uint64_t> audioPacketsEnqueued{0};
@@ -180,12 +180,12 @@ struct MediaPipeline::Impl {
     QString error;
     QString audioError;
 
-    // Opened synchronously in start(); then owned by exactly one worker thread.
+    // 在 start() 中同步打开；随后由唯一的工作线程独占。
     AVCodecContext* encoderCtx = nullptr;
     AVCodecContext* audioEncoderCtx = nullptr;
     AVFormatContext* formatCtx = nullptr;
 
-    // Set before worker threads start; read-only afterwards.
+    // 在工作线程启动前设置；之后只读。
     bool audioActive = false;
     Clock::time_point epoch{};
     std::uint64_t audioBaseSamples = 0;
@@ -332,8 +332,8 @@ bool MediaPipeline::Impl::start(QString* errorOut)
         return fail(QStringLiteral("Invalid audio bitrate: %1 kbps").arg(config.audioBitrateKbps));
     }
 
-    // Local FLV files need their parent directory; RTMP(S) URLs are opened over
-    // the network by libavformat (avformat_network_init in the log bridge).
+    // 本地 FLV 文件需要其父目录；RTMP(S) URL 由 libavformat 通过网络打开
+    // （avformat_network_init 在日志桥接中调用）。
     const bool isRtmp = isRtmpOutputUrl(config.outputUrl);
     if (!isRtmp) {
         const QFileInfo outputInfo(config.outputUrl);
@@ -369,7 +369,7 @@ bool MediaPipeline::Impl::start(QString* errorOut)
 
     installFfmpegLogBridge();
 
-    // ------------------------------------------------------------------ video encoder
+    // ------------------------------------------------------------------ 视频编码器
     const AVCodec* codec = avcodec_find_encoder_by_name("libx264");
     if (!codec) {
         return fail(QStringLiteral("FFmpeg libx264 encoder was not found in this build"));
@@ -414,7 +414,7 @@ bool MediaPipeline::Impl::start(QString* errorOut)
         return fail(QStringLiteral("avcodec_open2(libx264) failed: %1").arg(ffError(ret)));
     }
 
-    // ------------------------------------------------------------------ audio capture + AAC
+    // ------------------------------------------------------------------ 音频采集 + AAC
     audioActive = false;
     if (config.audioEnabled) {
         audioCapture = std::make_unique<AudioCapture>();
@@ -427,10 +427,9 @@ bool MediaPipeline::Impl::start(QString* errorOut)
             audioError = audioCaptureError;
             qWarning().noquote() << "Audio capture unavailable; continuing video-only:" << audioCaptureError;
         } else {
-            // QAudioSource::start() can block for hundreds of milliseconds while
-            // opening the device. Establish the shared A/V epoch only after the
-            // microphone is actually capturing, otherwise audio would be stamped
-            // earlier than the first video frame by the device-open latency.
+            // QAudioSource::start() 打开设备时可能阻塞数百毫秒。只有在麦克风
+            // 真正开始采集后才确立共享的音视频 epoch，否则音频时间戳会因为
+            // 设备打开延迟而比第一帧视频更早。
             epoch = Clock::now();
             if (!openAudioEncoder(&audioCaptureError)) {
                 audioError = audioCaptureError;
@@ -446,7 +445,7 @@ bool MediaPipeline::Impl::start(QString* errorOut)
         }
     }
 
-    // ------------------------------------------------------------------ FLV output
+    // ------------------------------------------------------------------ FLV 输出
     const QByteArray outputPathUtf8 = config.outputUrl.toUtf8();
     ret = avformat_alloc_output_context2(&formatCtx, nullptr, "flv", outputPathUtf8.constData());
     if (ret < 0 || !formatCtx) {
@@ -516,7 +515,7 @@ bool MediaPipeline::Impl::start(QString* errorOut)
         if (muxThread.joinable()) {
             muxThread.join();
         }
-        // Whichever workers never started still have their context(s) owned here.
+        // 未能启动的工作线程，其 context 仍归此处所有。
         freeVideoEncoderContext();
         freeAudioEncoderContext();
         freeMuxContext(false);
@@ -543,7 +542,7 @@ bool MediaPipeline::Impl::start(QString* errorOut)
 void MediaPipeline::Impl::encoderMain()
 {
     AVCodecContext* ctx = encoderCtx;
-    encoderCtx = nullptr; // ownership moved to this thread
+    encoderCtx = nullptr; // 所有权移交给本线程
 
     const bool useSharedEpoch = audioActive;
     const Clock::time_point sharedEpoch = epoch;
@@ -632,7 +631,7 @@ void MediaPipeline::Impl::encoderMain()
             break;
         }
 
-        // Black letterbox bars: limited-range black for YUV420P.
+        // 黑边：YUV420P 使用 limited range 的黑色。
         for (int y = 0; y < frame->height; ++y) {
             std::memset(frame->data[0] + y * frame->linesize[0], 16, static_cast<std::size_t>(frame->width));
         }
@@ -688,8 +687,8 @@ void MediaPipeline::Impl::encoderMain()
     if (sws) {
         sws_freeContext(sws);
     }
-    // Always close the packet queue so the muxer can finish and write the
-    // trailer (even after an encoder error, best effort).
+    // 始终关闭数据包队列，使 muxer 能结束并写入 trailer
+    // （即使编码器出错也尽力而为）。
     videoPacketQueue.close();
     avcodec_free_context(&ctx);
 }
@@ -697,7 +696,7 @@ void MediaPipeline::Impl::encoderMain()
 void MediaPipeline::Impl::audioMain()
 {
     AVCodecContext* ctx = audioEncoderCtx;
-    audioEncoderCtx = nullptr; // ownership moved to this thread
+    audioEncoderCtx = nullptr; // 所有权移交给本线程
 
     AVFrame* frame = nullptr;
     const int frameSize = ctx->frame_size > 0 ? ctx->frame_size : 1024;
@@ -716,9 +715,8 @@ void MediaPipeline::Impl::audioMain()
             if (ret == 0) {
                 packet->stream_index = 1;
                 audioPacketsEnqueued.fetch_add(1, std::memory_order_relaxed);
-                // Audio has a slightly gentler policy: wait briefly for room so
-                // a transient mux stall does not immediately create an audible
-                // gap; if still full, drop the oldest AAC packet.
+                // 音频采用稍温和的策略：短暂等待空位，避免 mux 的瞬时卡顿
+                // 立刻造成可听见的间隙；若仍然满，则丢弃最旧的 AAC 数据包。
                 audioPacketQueue.pushWaitThenDropOldest(std::move(packet), kAudioQueueWait);
             } else if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
                 return true;
@@ -758,9 +756,9 @@ void MediaPipeline::Impl::audioMain()
     QByteArray chunk;
     while (pcmQueue.pop(chunk)) {
         if (!ok) {
-            continue; // keep draining until the capture callback stops
+            continue; // 持续排空，直到采集回调停止
         }
-        // AudioCapture guarantees interleaved stereo Int16: 4 bytes per frame.
+        // AudioCapture 保证输出交错立体声 Int16：每帧 4 字节。
         const int frames = static_cast<int>(chunk.size() / 4);
         if (frames <= 0) {
             continue;
@@ -801,7 +799,7 @@ void MediaPipeline::Impl::audioMain()
     }
 
     if (ok) {
-        // Pad the last partial AAC frame with silence.
+        // 用静音补齐最后一个不完整的 AAC 帧。
         if (frameFilled > 0) {
             if (av_frame_make_writable(frame) < 0) {
                 setError(QStringLiteral("av_frame_make_writable(audio tail) failed"));
@@ -830,7 +828,7 @@ void MediaPipeline::Impl::audioMain()
     if (frame) {
         av_frame_free(&frame);
     }
-    // Always close the queue so the muxer can finish.
+    // 始终关闭队列，使 muxer 能够结束。
     audioPacketQueue.close();
     avcodec_free_context(&ctx);
 }
@@ -838,7 +836,7 @@ void MediaPipeline::Impl::audioMain()
 void MediaPipeline::Impl::muxMain()
 {
     AVFormatContext* context = formatCtx;
-    formatCtx = nullptr; // ownership moved to this thread
+    formatCtx = nullptr; // 所有权移交给本线程
 
     const bool hasAudio = audioActive;
     AVStream* videoStream = context->streams[0];
@@ -880,8 +878,8 @@ void MediaPipeline::Impl::muxMain()
             if (videoDone && audioDone) {
                 break;
             }
-            // No packet ready yet on either stream. 1 ms is far below audio
-            // packet duration (21 ms) and video frame duration (33 ms).
+            // 两条流都还没有就绪的数据包。1 ms 远小于音频数据包时长
+            // （21 ms）和视频帧时长（33 ms）。
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             continue;
         }

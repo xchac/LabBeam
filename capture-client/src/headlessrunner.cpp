@@ -87,8 +87,8 @@ int runHeadless(const HeadlessOptions& options)
     bool captureStoppedEarly = false;
     while (true) {
         QThread::msleep(100);
-        // Headless mode has no QApplication event loop; pump queued Qt events
-        // (QtMultimedia state notifications etc.) without showing any window.
+        // 无头模式没有 QApplication 事件循环；在不显示任何窗口的前提下
+        // 处理队列中的 Qt 事件（QtMultimedia 状态通知等）。
         QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
         const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - startTime).count();
         const int second = static_cast<int>(elapsedMs / 1000);
