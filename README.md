@@ -37,6 +37,12 @@ C:\Users\<用户名>\AppData\LocalLow\LabBeam\LabBeamCapture\recordings\labbeam-
 
 ### 方式二：Qt Creator 里运行
 
+> **启动后几秒异常退出？先看这里（2026-12-27 实测）**：如果 Qt Creator 的 Application Output 出现 `GAMEPP-IPC-OVERLAY` / `GPP64.dll` 字样，程序在“Preview started”几秒后异常终止（事件查看器里 APPCRASH 的出错模块为 `C:\Users\<用户名>\AppData\Local\GamePPSDK\...\GPP64.dll`），原因是**游戏加加（GamePP）的覆盖层注入**，不是工程/构建坏了。处理：
+> 1. 退出游戏加加（托盘图标退出），或运行 `pwsh -File scripts/stop-gamepp-overlay.ps1` 关闭它的覆盖层进程；
+> 2. 在 Qt Creator 里重新点运行即可（无需重装/重配）；
+> 3. 本机计划任务 `GamePlusPlus` 会在登录时启动 GamePP，若不禁用它，下次登录后问题会重现。禁用需要管理员权限：`Disable-ScheduledTask -TaskName GamePlusPlus`（或在“任务计划程序”中禁用，或在游戏加加设置中关闭开机自启/游戏内覆盖）。
+> 若崩溃后任务管理器/Qt Creator 里残留无窗口的 `LabBeamCapture.exe` 记录，重启 Qt Creator 即可清除；不影响再次运行。
+
 本机 Kit `Desktop Qt 6.11.1 MinGW 64-bit`、Release 配置。1D 新增了 `src/ui/` 页面组件与 `src/logtail.*`、`src/outputhistory.*`；下次构建通常会重新配置，然后点运行（Ctrl+R）。如未自动重新配置，点“构建 → 运行 CMake / Reconfigure”。
 
 - **用 Release**（1A 实测 Debug 全屏约 12.7 fps，Release 约 29 fps）。
@@ -87,7 +93,7 @@ capture-client\build\LabBeamCapture.exe --headless --record F:\tmp\video.flv --d
 - 全屏 30 fps 加编码约 26.8–28.2 fps；区域 1000×700 可达约 30 fps；60 fps 目标历史约 53.9 fps；120 fps 编码路径未复测。
 - 本地 FLV 为 VFR，FFmpeg 收尾可能提示 `Failed to update header with correct duration/filesize`；文件可播放、时长正确、解码 exit 0。
 - 最终包 GUI 的鼠标逐页点测未由 Lead 重跑（页面自测在 `build-ui` 完成；最终源复跑 CTest、干净环境构建与包内 headless/RTMP）。Qt Creator 前台未重建 1D。
-- 旧问题：GamePP 覆盖层注入 `GPP64.dll` 偶发崩溃；Qt 自带 `avcodec-61.dll` 缺 libx264（已用 exe 同目录 Gyan FFmpeg 解决）；代理会话写 Videos/Downloads/Temp 被拒（默认写应用数据目录）；QSettings 注册表 AccessError（界面配置改 `ui.ini`）。
+- 旧问题：**GamePP/游戏加加覆盖层注入 `GPP64.dll` 会在启动几秒后导致 APPCRASH**（2026-12-27 再次确认：事件日志出错模块 `GPP64.dll`；关闭 GamePP 后 Qt Creator 构建与独立包均正常启动/退出）；先运行 `scripts/stop-gamepp-overlay.ps1` 或退出游戏加加，详见“方式二”下的排查说明。其余旧问题：Qt 自带 `avcodec-61.dll` 缺 libx264（已用 exe 同目录 Gyan FFmpeg 解决）；代理会话写 Videos/Downloads/Temp 被拒（默认写应用数据目录）；QSettings 注册表 AccessError（界面配置改 `ui.ini`）。
 
 ### 测试范围与节奏
 
