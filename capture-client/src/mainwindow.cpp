@@ -10,6 +10,7 @@
 
 #include "ui/aboutpage.h"
 #include "ui/apptabbar.h"
+#include "ui/apptitlebar.h"
 #include "ui/capturepage.h"
 #include "ui/elidedlabel.h"
 #include "ui/fluentcombobox.h"
@@ -28,6 +29,7 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
@@ -53,6 +55,18 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+
+#ifdef Q_OS_WIN
+#include <dwmapi.h>
+#include <windows.h>
+#include <windowsx.h>
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#endif
 
 namespace labbeam {
 namespace {
@@ -165,7 +179,29 @@ MainWindow::MainWindow(const StartOptions& options, QWidget* parent)
     pipelineHub_ = std::make_shared<FramePipelineHub>();
     capturer_ = std::make_unique<ScreenCapturer>();
 
+    // 自绘无边框标题栏：去掉系统标题栏，品牌行与页面背景连成一体；
+    // 窗口图标同时用于任务栏与 Alt+Tab。最小化/最大化/关闭由标题栏
+    // 自绘按钮处理，拖动/双击/缩放/Aero Snap 由 nativeEvent 保持原生行为。
+    setWindowFlag(Qt::FramelessWindowHint, true);
+    setWindowIcon(QIcon(ui::iconPixmap(ui::Icon::Brand, ui::color::Accent, 64)));
+
     buildUi();
+
+#ifdef Q_OS_WIN
+    if (const HWND hwnd = reinterpret_cast<HWND>(winId())) {
+        // 无边框窗口 + WS_THICKFRAME：保留系统缩放、Aero Snap 与阴影。
+        // WM_NCCALCSIZE 会把非客户区让给客户区，因此不会露出系统边框。
+        const LONG_PTR style = GetWindowLongPtr(hwnd, GWL_STYLE);
+        SetWindowLongPtr(hwnd, GWL_STYLE, style | WS_THICKFRAME);
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        // Windows 11：保留圆角与细描边，避免直角像“工具窗口”。
+        const DWORD corner = 2; // DWMWCP_ROUND
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
+        const COLORREF border = RGB(0xE2, 0xE8, 0xF0);
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border, sizeof(border));
+    }
+#endif
 
     regionSelector_ = new RegionSelector(screen_, this);
     connect(regionSelector_, &RegionSelector::regionSelected, this, &MainWindow::onRegionSelected);
@@ -225,22 +261,29 @@ void MainWindow::buildUi()
     auto* central = new QWidget(this);
     central->setObjectName(QStringLiteral("centralWidget"));
 
-    auto* root = new QVBoxLayout(central);
-    root->setContentsMargins(20, 10, 20, 6);
+    // 自绘标题栏与页面同色，铺满窗口顶部；其余内容再按 20px 边距排版。
+    // 无边框窗口的拖动/缩放/最大化由 MainWindow::nativeEvent 处理。
+    auto* outer = new QVBoxLayout(central);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
+
+    titleBar_ = buildTitleBar(central);
+    outer->addWidget(titleBar_);
+
+    auto* content = new QWidget(central);
+    content->setObjectName(QStringLiteral("contentArea"));
+    auto* root = new QVBoxLayout(content);
+    root->setContentsMargins(20, 2, 20, 6);
     root->setSpacing(0);
 
-    topBar_ = buildTopBar(central);
-    root->addWidget(topBar_);
-    root->addSpacing(2);
-
-    tabBar_ = new ui::AppTabBar({QStringLiteral("采集"), QStringLiteral("性能"), QStringLiteral("输出"), QStringLiteral("日志"), QStringLiteral("关于")}, central);
+    tabBar_ = new ui::AppTabBar({QStringLiteral("采集"), QStringLiteral("性能"), QStringLiteral("输出"), QStringLiteral("日志"), QStringLiteral("关于")}, content);
     root->addWidget(tabBar_);
     root->addSpacing(8);
 
-    infoBar_ = new ui::InfoBar(central);
+    infoBar_ = new ui::InfoBar(content);
     root->addWidget(infoBar_);
 
-    pages_ = new QStackedWidget(central);
+    pages_ = new QStackedWidget(content);
     pages_->setObjectName(QStringLiteral("pages"));
     pages_->setStyleSheet(QStringLiteral("QStackedWidget#pages { background: transparent; border: none; }"));
 
@@ -272,6 +315,7 @@ void MainWindow::buildUi()
     aboutPage_ = new ui::AboutPage(pages_);
     pages_->addWidget(aboutPage_);
     root->addWidget(pages_, 1);
+    outer->addWidget(content, 1);
 
     setCentralWidget(central);
 
@@ -398,15 +442,9 @@ void MainWindow::buildUi()
     updateFooter();
 }
 
-QWidget* MainWindow::buildTopBar(QWidget* parent)
+ui::AppTitleBar* MainWindow::buildTitleBar(QWidget* parent)
 {
-    auto* bar = new QWidget(parent);
-    bar->setObjectName(QStringLiteral("topBar"));
-    bar->setFixedHeight(54);
-
-    auto* row = new QHBoxLayout(bar);
-    row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(8);
+    auto* bar = new ui::AppTitleBar(parent);
 
     auto* mark = new QLabel(bar);
     mark->setPixmap(ui::iconPixmap(ui::Icon::Brand, ui::color::Accent, 28));
@@ -453,19 +491,35 @@ QWidget* MainWindow::buildTopBar(QWidget* parent)
     stopOutputButton_->setAccessibleName(QStringLiteral("停止输出"));
     stopOutputButton_->setVisible(false);
 
-    row->addWidget(mark, 0, Qt::AlignVCenter);
-    row->addSpacing(2);
-    row->addWidget(brand, 0, Qt::AlignVCenter);
-    row->addSpacing(4);
-    row->addWidget(divider, 0, Qt::AlignVCenter);
-    row->addSpacing(4);
-    row->addWidget(subtitle, 0, Qt::AlignVCenter);
-    row->addSpacing(4);
-    row->addWidget(stageBadge_, 0, Qt::AlignVCenter);
-    row->addStretch(1);
-    row->addWidget(globalLiveBadge_, 0, Qt::AlignVCenter);
-    row->addWidget(globalRecBadge_, 0, Qt::AlignVCenter);
-    row->addWidget(stopOutputButton_, 0, Qt::AlignVCenter);
+    bar->addLeading(mark);
+    bar->addLeading(brand);
+    bar->addLeading(divider);
+    bar->addLeading(subtitle);
+    bar->addLeading(stageBadge_);
+    bar->addTrailing(globalLiveBadge_);
+    bar->addTrailing(globalRecBadge_);
+    bar->addTrailing(stopOutputButton_);
+
+    connect(bar, &ui::AppTitleBar::minimizeRequested, this, &MainWindow::showMinimized);
+    connect(bar, &ui::AppTitleBar::maximizeRestoreRequested, this, [this]() {
+#ifdef Q_OS_WIN
+        // 使用原生 SW_MAXIMIZE/SW_RESTORE，让自绘按钮与双击标题栏、Win+↑、
+        // 任务栏还原保持同一个窗口状态（IsZoomed），避免只改了尺寸但系统认为未最大化。
+        if (const HWND hwnd = reinterpret_cast<HWND>(winId())) {
+            ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+            if (titleBar_) {
+                titleBar_->setMaximizedState(IsZoomed(hwnd) != 0);
+            }
+            return;
+        }
+#endif
+        if (isMaximized()) {
+            showNormal();
+        } else {
+            showMaximized();
+        }
+    });
+    connect(bar, &ui::AppTitleBar::closeRequested, this, &MainWindow::close);
     return bar;
 }
 
@@ -2040,6 +2094,95 @@ void MainWindow::showError(const QString& title, const QString& message)
     if (infoBar_) {
         infoBar_->showError(title, message);
     }
+}
+
+void MainWindow::changeEvent(QEvent* event)
+{
+    QMainWindow::changeEvent(event);
+    if (event && event->type() == QEvent::WindowStateChange && titleBar_) {
+        bool maximized = isMaximized();
+#ifdef Q_OS_WIN
+        // 自绘标题栏：以原生 IsZoomed 为准，覆盖原生双击/吸附与自绘按钮两条路径。
+        if (const HWND hwnd = reinterpret_cast<HWND>(winId())) {
+            maximized = IsZoomed(hwnd) != 0;
+        }
+#endif
+        titleBar_->setMaximizedState(maximized);
+    }
+}
+
+bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result)
+{
+#ifdef Q_OS_WIN
+    // 无边框窗口的原生命中测试：
+    //  - 窗口四边/四角 7px 返回缩放命中，保持可拖拽改变大小；
+    //  - 标题栏内、且不在任何按钮/交互控件上的位置返回 HTCAPTION，
+    //    让系统原生处理拖动、双击最大化/还原和 Aero Snap；
+    //  - 其余位置交回 Qt 默认处理。
+    if (message && result
+        && (eventType == "windows_generic_MSG" || eventType == "windows_dispatcher_MSG")) {
+        MSG* msg = static_cast<MSG*>(message);
+        const HWND hwnd = msg->hwnd;
+        if (msg->message == WM_NCCALCSIZE && msg->wParam == TRUE) {
+            // 非最大化时让客户区铺满整个窗口（去掉系统非客户区边框）；
+            // 最大化时保留系统计算，避免盖住任务栏或超出工作区。
+            // 注意：创建窗口期间也会收到本消息，必须使用 msg->hwnd，
+            // 不能回调 winId()，否则会递归/创建失败。
+            if (hwnd && !IsZoomed(hwnd)) {
+                *result = 0;
+                return true;
+            }
+        }
+        if (msg->message == WM_NCHITTEST) {
+            RECT wr{};
+            if (hwnd && GetWindowRect(hwnd, &wr)) {
+                if (!IsZoomed(hwnd) && !isMinimized() && !isFullScreen()) {
+                    const int x = GET_X_LPARAM(msg->lParam);
+                    const int y = GET_Y_LPARAM(msg->lParam);
+                    const int border = qMax(5, qRound(7.0 * devicePixelRatioF()));
+                    const bool left = x >= wr.left && x < wr.left + border;
+                    const bool right = x < wr.right && x >= wr.right - border;
+                    const bool top = y >= wr.top && y < wr.top + border;
+                    const bool bottom = y < wr.bottom && y >= wr.bottom - border;
+                    if (left || right || top || bottom) {
+                        if (top && left) {
+                            *result = HTTOPLEFT;
+                        } else if (top && right) {
+                            *result = HTTOPRIGHT;
+                        } else if (bottom && left) {
+                            *result = HTBOTTOMLEFT;
+                        } else if (bottom && right) {
+                            *result = HTBOTTOMRIGHT;
+                        } else if (left) {
+                            *result = HTLEFT;
+                        } else if (right) {
+                            *result = HTRIGHT;
+                        } else if (top) {
+                            *result = HTTOP;
+                        } else {
+                            *result = HTBOTTOM;
+                        }
+                        return true;
+                    }
+                }
+                if (!isMinimized() && titleBar_) {
+                    // 用命中测试的屏幕坐标（lParam）换算到 Qt 逻辑客户区坐标，
+                    // 不依赖 QCursor::pos()，保证合成/真实消息下的命中一致。
+                    POINT pt{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
+                    if (ScreenToClient(hwnd, &pt)) {
+                        const qreal dpr = devicePixelRatioF() > 0.0 ? devicePixelRatioF() : 1.0;
+                        const QPoint local(qRound(pt.x / dpr), qRound(pt.y / dpr));
+                        if (titleBar_->isCaptionPoint(local)) {
+                            *result = HTCAPTION;
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+#endif
+    return QMainWindow::nativeEvent(eventType, message, result);
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)

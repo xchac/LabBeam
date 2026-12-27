@@ -14,6 +14,7 @@
 #include <memory>
 
 class QCloseEvent;
+class QEvent;
 class QFrame;
 class QLabel;
 class QLineEdit;
@@ -37,6 +38,7 @@ struct MediaPipelineStats;
 namespace ui {
 class AboutPage;
 class AppTabBar;
+class AppTitleBar;
 class CapturePage;
 class ElidedLabel;
 class FluentComboBox;
@@ -77,6 +79,8 @@ public:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void changeEvent(QEvent* event) override;
+    bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
 
 private slots:
     void togglePreview();
@@ -95,7 +99,7 @@ private slots:
 private:
     // --- 构造 -------------------------------------------------------------
     void buildUi();
-    QWidget* buildTopBar(QWidget* parent);
+    ui::AppTitleBar* buildTitleBar(QWidget* parent);
     QFrame* buildPreviewCard(QWidget* parent);
     QFrame* buildScreenCard(QWidget* parent);
     QFrame* buildOutputCard(QWidget* parent);
@@ -150,8 +154,8 @@ private:
     QRect physicalFull_;
     qreal dpr_ = 1.0;
 
-    // 顶栏。
-    QWidget* topBar_ = nullptr;
+    // 标题栏（自绘无边框窗口的顶部栏：品牌/阶段/状态 + 窗口控制按钮）。
+    ui::AppTitleBar* titleBar_ = nullptr;
     ui::StatusPill* stageBadge_ = nullptr;
     ui::StatusPill* globalLiveBadge_ = nullptr;
     ui::StatusPill* globalRecBadge_ = nullptr;
