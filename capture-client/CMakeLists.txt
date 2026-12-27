@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(LabBeamCapture VERSION 0.4.0 LANGUAGES CXX)
+project(LabBeamCapture VERSION 0.4.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -128,6 +128,7 @@ target_link_libraries(LabBeamCapture PRIVATE
     FFmpeg::swscale
     gdi32
     user32
+    dwmapi
 )
 
 target_compile_definitions(LabBeamCapture PRIVATE
