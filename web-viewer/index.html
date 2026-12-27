@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="LabBeam 静态观看页：WHEP（WebRTC）优先，失败时回退 HLS。">
+  <title>LabBeam 观看端</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body data-viewer-state="idle">
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="32" height="32" fill="none">
+            <rect x="6" y="7" width="6" height="18" rx="2" fill="#fff" opacity=".96"/>
+            <rect x="14" y="7" width="4" height="11" rx="2" fill="#fff" opacity=".62"/>
+            <circle cx="23.5" cy="11" r="3" fill="#fff" opacity=".92"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <div class="brand-title">LabBeam <span class="brand-sub">观看端</span></div>
+          <div class="brand-tagline">屏幕流媒体链路 · 静态观看页</div>
+        </div>
+      </div>
+      <div class="topbar-right" aria-label="页面能力">
+        <span class="chip">WHEP 优先</span>
+        <span class="chip">HLS 回退</span>
+        <span class="phase-badge">阶段 2 · 静态页</span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stage-card" aria-label="观看画面">
+        <div class="stage" id="stage" data-stage-state="idle">
+          <video id="media" class="media" playsinline preload="none" disablepictureinpicture></video>
+
+          <div class="stage-topbar">
+            <span class="mode-badge" id="modeBadge" data-mode="idle" data-state="idle">
+              <span class="mode-dot" aria-hidden="true"></span>
+              <span id="modeBadgeText">未连接</span>
+            </span>
+            <span class="stage-room" id="stageRoom">房间 —</span>
+          </div>
+
+          <div class="stage-overlay" id="stageOverlay" data-kind="idle">
+            <div class="overlay-icon" aria-hidden="true">
+              <svg class="icon-idle" viewBox="0 0 48 48" width="46" height="46" fill="none">
+                <circle cx="24" cy="24" r="22" stroke="currentColor" stroke-width="2" opacity=".5"/>
+                <path d="M20 15.5v17l14-8.5-14-8.5Z" fill="currentColor"/>
+              </svg>
+              <svg class="icon-waiting" viewBox="0 0 48 48" width="46" height="46" fill="none">
+                <circle cx="24" cy="24" r="22" stroke="currentColor" stroke-width="2" opacity=".5"/>
+                <path d="M20 15.5v17l14-8.5-14-8.5Z" fill="currentColor"/>
+              </svg>
+              <svg class="icon-error" viewBox="0 0 48 48" width="46" height="46" fill="none">
+                <circle cx="24" cy="24" r="22" stroke="currentColor" stroke-width="2" opacity=".55"/>
+                <path d="M24 13v14" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>
+                <circle cx="24" cy="34" r="2.1" fill="currentColor"/>
+              </svg>
+              <span class="spinner"></span>
+            </div>
+            <div class="overlay-title" id="overlayTitle">准备观看</div>
+            <div class="overlay-desc" id="overlayDesc">输入房间号后点击「开始观看」。优先 WebRTC（WHEP），不可用时自动回退 HLS。</div>
+            <div class="overlay-actions">
+              <button type="button" class="btn btn-primary" id="overlayStart" hidden>开始观看</button>
+              <button type="button" class="btn btn-primary" id="overlayResume" hidden>继续播放</button>
+              <button type="button" class="btn btn-secondary" id="overlayRetry" hidden>重试</button>
+            </div>
+          </div>
+
+          <div class="stage-footer">
+            <span class="live-hint" id="liveHint" data-tone="idle">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span id="liveHintText">等待开始</span>
+            </span>
+            <span class="media-meta">
+              <span id="metaResolution">分辨率 —</span>
+              <span class="sep" aria-hidden="true">·</span>
+              <span id="metaAudio">音轨：—</span>
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side" aria-label="控制与状态">
+        <section class="card" aria-labelledby="cardRoomTitle">
+          <div class="card-head">
+            <h2 class="card-title" id="cardRoomTitle">房间与连接</h2>
+            <span class="status-pill" id="statusPill" data-tone="idle">未开始</span>
+          </div>
+
+          <label class="field" for="roomInput">
+            <span class="field-label">房间号</span>
+            <input id="roomInput" class="input" type="text" inputmode="text" autocomplete="off" spellcheck="false"
+                   placeholder="例如 s2viewer" maxlength="32" aria-describedby="roomHint">
+            <span class="field-hint" id="roomHint">1–32 位字母、数字、下划线或连字符；对应 MediaMTX 路径 room_&lt;房间&gt; 与 webrtc_&lt;房间&gt;。</span>
+          </label>
+
+          <div class="control-row">
+            <button type="button" class="btn btn-primary" id="btnStart">开始观看</button>
+            <button type="button" class="btn btn-secondary" id="btnStop" disabled>停止</button>
+            <button type="button" class="btn btn-secondary" id="btnRetry" disabled>重试</button>
+          </div>
+
+          <dl class="state-list">
+            <div class="state-row">
+              <dt>连接状态</dt>
+              <dd id="statusText">未开始</dd>
+            </div>
+            <div class="state-row">
+              <dt>当前线路</dt>
+              <dd id="modeText">未建立媒体连接</dd>
+            </div>
+          </dl>
+
+          <div class="reason-box" id="reasonBox" hidden>
+            <div class="reason-title">失败 / 回退原因</div>
+            <ul class="reason-list" id="reasonList"></ul>
+          </div>
+
+          <p class="inline-error" id="formError" role="alert" hidden></p>
+        </section>
+
+        <section class="card" aria-labelledby="cardEndpointTitle">
+          <div class="card-head">
+            <h2 class="card-title" id="cardEndpointTitle">接入详情</h2>
+            <span class="card-note">阶段 2 · 媒体直连</span>
+          </div>
+          <dl class="endpoint-list">
+            <div class="endpoint">
+              <dt>WHEP（首选，派生路径）</dt>
+              <dd id="whepUrl">—</dd>
+            </div>
+            <div class="endpoint">
+              <dt>HLS（回退，原路径）</dt>
+              <dd id="hlsUrl">—</dd>
+            </div>
+            <div class="endpoint endpoint-compact">
+              <dt>MediaMTX 主机</dt>
+              <dd id="hostSummary">—</dd>
+            </div>
+          </dl>
+
+          <details class="advanced" id="advanced">
+            <summary>高级设置（MediaMTX 地址）</summary>
+            <div class="adv-grid">
+              <label class="field" for="hostInput">
+                <span class="field-label">主机</span>
+                <input id="hostInput" class="input" type="text" autocomplete="off" spellcheck="false" placeholder="127.0.0.1">
+              </label>
+              <label class="field" for="whepPortInput">
+                <span class="field-label">WHEP 端口</span>
+                <input id="whepPortInput" class="input" type="text" inputmode="numeric" autocomplete="off" placeholder="8889">
+              </label>
+              <label class="field" for="hlsPortInput">
+                <span class="field-label">HLS 端口</span>
+                <input id="hlsPortInput" class="input" type="text" inputmode="numeric" autocomplete="off" placeholder="8888">
+              </label>
+              <label class="field" for="whepPathInput">
+                <span class="field-label">WHEP 路径（调试）</span>
+                <input id="whepPathInput" class="input" type="text" autocomplete="off" spellcheck="false" placeholder="webrtc_&lt;房间&gt;">
+              </label>
+            </div>
+            <p class="advanced-hint">修改后点击「开始观看」或「重试」生效，并写回地址栏。WHEP 路径留空时按 <code>webrtc_&lt;房间&gt;</code> 推导；填写 <code>room_&lt;房间&gt;</code> 可用于验证原路径 WHEP（仅调试，通常缺音频）。</p>
+          </details>
+
+          <p class="note">阶段 2 未接入信令：页面不显示主机在线状态与 WebSocket 重连，以媒体连接结果判断房间是否可用。</p>
+        </section>
+
+        <section class="card card-log" aria-labelledby="cardLogTitle">
+          <div class="card-head">
+            <h2 class="card-title" id="cardLogTitle">事件记录</h2>
+            <button type="button" class="link-btn" id="btnClearLog">清空</button>
+          </div>
+          <ul class="event-log" id="eventLog" role="log" aria-live="polite" aria-label="事件记录"></ul>
+          <p class="empty-log" id="emptyLog">尚无事件。开始观看后，这里会记录 WHEP、HLS 与回退过程。</p>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="footer">
+      <span>LabBeam 阶段 2 · 纯静态观看页（无框架、无构建链）</span>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <span>hls.js 1.7.5（本地 vendored，Apache-2.0）</span>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <span>WHEP 非 trickle：等待 ICE gathering 完成后一次 POST SDP</span>
+    </footer>
+  </div>
+
+  <noscript>
+    <div class="noscript">观看页需要启用 JavaScript 才能建立 WebRTC / HLS 媒体连接。</div>
+  </noscript>
+
+  <script src="./vendor/hls.min.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -26,6 +26,7 @@ CMakeUserPresets.json
 /signaling/README.md
 /transcoder-sidecar/README.md
 /web-viewer/README.md
+/web-viewer/vendor/README.md
 
 # Logs and temporary files
 *.log
