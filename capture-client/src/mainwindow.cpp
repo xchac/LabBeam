@@ -585,9 +585,10 @@ QFrame* MainWindow::buildScreenCard(QWidget* parent)
 
     fullScreenRadio_ = new QRadioButton(QStringLiteral("主屏全屏"), track);
     fullScreenRadio_->setChecked(true);
-    configureSegmentRadio(fullScreenRadio_, QStringLiteral("采集主屏全部像素（物理分辨率）"));
+    configureSegmentRadio(fullScreenRadio_, QStringLiteral("采集主屏全部像素（物理分辨率）；预览中点击会切换为全屏并继续预览"));
     regionRadio_ = new QRadioButton(QStringLiteral("选定区域"), track);
-    configureSegmentRadio(regionRadio_, QStringLiteral("在主屏上拖拽框选一个区域"));
+    // 不再另设「框选区域…」按钮：点击「选定区域」即进入框选；已选中时再次点击可重选。
+    configureSegmentRadio(regionRadio_, QStringLiteral("点击后在主屏上拖拽框选/重新框选区域；预览中会先暂停，选完自动恢复"));
     trackLayout->addWidget(fullScreenRadio_, 1);
     trackLayout->addWidget(regionRadio_, 1);
     layout->addWidget(track);
@@ -595,25 +596,22 @@ QFrame* MainWindow::buildScreenCard(QWidget* parent)
 
     auto* regionRow = new QHBoxLayout();
     regionRow->setContentsMargins(0, 0, 0, 0);
-    regionRow->setSpacing(8);
-    selectRegionButton_ = new QPushButton(QStringLiteral("框选区域…"), card);
-    selectRegionButton_->setObjectName(QStringLiteral("selectRegionButton"));
-    selectRegionButton_->setProperty("small", true);
-    selectRegionButton_->setIcon(ui::icon(ui::Icon::Crop, ui::color::Text2, 16));
-    selectRegionButton_->setIconSize(QSize(16, 16));
-    selectRegionButton_->setFixedHeight(32);
-    selectRegionButton_->setCursor(Qt::PointingHandCursor);
-    selectRegionButton_->setToolTip(QStringLiteral("重新框选区域并自动开始预览（Esc 取消）"));
+    regionRow->setSpacing(6);
+    auto* regionIcon = new QLabel(card);
+    regionIcon->setPixmap(ui::iconPixmap(ui::Icon::Crop, ui::color::Text3, 14));
+    regionIcon->setFixedSize(14, 14);
+    regionIcon->setStyleSheet(QStringLiteral("background:transparent;"));
+    regionIcon->setAttribute(Qt::WA_TransparentForMouseEvents, true);
 
     regionLabel_ = new ui::ElidedLabel(card);
     regionLabel_->setObjectName(QStringLiteral("regionLabel"));
     regionLabel_->applyFont(11, 400, false);
     regionLabel_->setTextColor(ui::color::Text3);
     regionLabel_->setText(QStringLiteral("—"));
-    regionRow->addWidget(selectRegionButton_, 0);
+    regionRow->addWidget(regionIcon, 0, Qt::AlignVCenter);
     regionRow->addWidget(regionLabel_, 1);
     layout->addLayout(regionRow);
-    layout->addSpacing(8);
+    layout->addSpacing(10);
 
     auto* fpsRow = new QHBoxLayout();
     fpsRow->setContentsMargins(0, 0, 0, 0);
@@ -862,17 +860,30 @@ void MainWindow::wireSignals()
         }
     });
     connect(startStopButton_, &QPushButton::clicked, this, &MainWindow::togglePreview);
-    connect(selectRegionButton_, &QPushButton::clicked, this, &MainWindow::onSelectRegionRequested);
-    connect(regionRadio_, &QRadioButton::toggled, this, &MainWindow::onRegionRadioToggled);
+    // 「选定区域」既是模式按钮也是唯一入口：点击即框选（已选中时再点可重选）。
+    // 用 pressed 记录点击前的模式，供取消时恢复；用 clicked 而不是 toggled，
+    // 保证已激活时再次点击仍能重新框选。
+    connect(regionRadio_, &QRadioButton::pressed, this, [this]() {
+        regionWasSelectedBeforeClick_ = regionRadio_->isChecked();
+    });
+    connect(regionRadio_, &QRadioButton::clicked, this, &MainWindow::onRegionRadioClicked);
     connect(browseButton_, &QPushButton::clicked, this, &MainWindow::onBrowseRecordPath);
     connect(recordButton_, &QPushButton::clicked, this, &MainWindow::toggleRecording);
 
     connect(fullScreenRadio_, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked) {
-            updateRegionLabel();
-            if (!running_) {
-                resetMetricsIdle(); // 来源变化时清除上一次运行的数值
-            }
+        if (!checked || activePipeline_) {
+            return;
+        }
+        if (regionSelector_ && regionSelector_->isVisible()) {
+            return;
+        }
+        updateRegionLabel();
+        if (running_ || capturer_->isRunning()) {
+            // 预览中切回全屏：先停再以全屏重启，保持预览继续。
+            stopPreview();
+            startPreview();
+        } else {
+            resetMetricsIdle(); // 来源变化时清除上一次运行的数值
         }
     });
     connect(fpsCombo_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
@@ -959,9 +970,9 @@ void MainWindow::applyRunningState(bool running)
 {
     running_ = running;
 
-    fullScreenRadio_->setEnabled(!running);
-    regionRadio_->setEnabled(!running);
-    selectRegionButton_->setEnabled(!running);
+    // 预览中可以更改采集范围（选区域时会短暂暂停并自动恢复）；
+    // 只有录制/推流进行中才禁用范围切换，避免动到已启动的输出管线。
+    updateRegionControlsEnabled();
     fpsCombo_->setEnabled(!running);
 
     if (running) {
@@ -992,6 +1003,23 @@ void MainWindow::applyRunningState(bool running)
     updatePreviewMeta();
 }
 
+void MainWindow::updateRegionControlsEnabled()
+{
+    const bool canChange = activePipeline_ == nullptr;
+    if (fullScreenRadio_) {
+        fullScreenRadio_->setEnabled(canChange);
+        fullScreenRadio_->setToolTip(canChange
+                                         ? QStringLiteral("采集主屏全部像素（物理分辨率）；预览中点击会切换为全屏并继续预览")
+                                         : QStringLiteral("录制/推流中不可切换采集范围；停止输出后可更改"));
+    }
+    if (regionRadio_) {
+        regionRadio_->setEnabled(canChange);
+        regionRadio_->setToolTip(canChange
+                                     ? QStringLiteral("点击后在主屏上拖拽框选/重新框选区域；预览中会先暂停，选完自动恢复")
+                                     : QStringLiteral("录制/推流中不可更改采集区域；停止输出后可重新框选"));
+    }
+}
+
 void MainWindow::updateRegionLabel()
 {
     if (!regionLabel_) {
@@ -1000,14 +1028,14 @@ void MainWindow::updateRegionLabel()
     if (regionRadio_ && regionRadio_->isChecked()) {
         if (regionPhysical_.isEmpty()) {
             regionLabel_->setText(QStringLiteral("尚未选择区域"));
-            regionLabel_->setToolTip(QStringLiteral("点击「框选区域…」在主屏上拖拽选择采集区域"));
+            regionLabel_->setToolTip(QStringLiteral("点击上方「选定区域」在主屏上拖拽选择采集区域"));
         } else {
             regionLabel_->setText(QStringLiteral("区域 %1 × %2 @ (%3, %4)")
                                       .arg(regionPhysical_.width())
                                       .arg(regionPhysical_.height())
                                       .arg(regionPhysical_.x())
                                       .arg(regionPhysical_.y()));
-            regionLabel_->setToolTip(QStringLiteral("选定区域（物理像素）：%1 × %2 @ (%3, %4)")
+            regionLabel_->setToolTip(QStringLiteral("选定区域（物理像素）：%1 × %2 @ (%3, %4)；点击上方「选定区域」可重新框选")
                                          .arg(regionPhysical_.width())
                                          .arg(regionPhysical_.height())
                                          .arg(regionPhysical_.x())
@@ -1015,7 +1043,9 @@ void MainWindow::updateRegionLabel()
         }
     } else {
         regionLabel_->setText(QStringLiteral("%1 × %2").arg(physicalFull_.width()).arg(physicalFull_.height()));
-        regionLabel_->setToolTip(QStringLiteral("主屏全屏（物理像素 %1 × %2）").arg(physicalFull_.width()).arg(physicalFull_.height()));
+        regionLabel_->setToolTip(QStringLiteral("主屏全屏（物理像素 %1 × %2）；点击上方「选定区域」可框选区域")
+                                     .arg(physicalFull_.width())
+                                     .arg(physicalFull_.height()));
     }
     updatePreviewMeta();
 }
@@ -1359,13 +1389,25 @@ void MainWindow::stopPreview()
     statusBar()->showMessage(QStringLiteral("预览已停止"), 2000);
 }
 
-void MainWindow::onSelectRegionRequested()
+void MainWindow::onRegionRadioClicked()
 {
-    if (running_ || !regionSelector_ || regionSelector_->isVisible()) {
+    // 预览中也可以重选区域：先停预览（避免把选区遮罩采进画面），
+    // 选区确认后自动按新区域重新开始预览；取消则恢复原模式和预览。
+    if (!regionSelector_ || regionSelector_->isVisible() || activePipeline_) {
         return;
     }
-    revertToFullscreenOnCancel_ = false;
+    const bool wasRegionMode = regionWasSelectedBeforeClick_;
+    const bool wasRunning = running_ || capturer_->isRunning();
+    resumePreviewAfterRegionSelection_ = wasRunning;
+    revertToFullscreenOnCancel_ = !wasRegionMode;
+    if (wasRunning) {
+        stopPreview();
+    }
     beginRegionSelection();
+    statusBar()->showMessage(wasRunning
+                                 ? QStringLiteral("预览已暂停；拖动鼠标框选新区域，按 Esc 取消并恢复预览")
+                                 : QStringLiteral("在屏幕上拖动鼠标框选采集区域，按 Esc 取消"),
+                             0);
 }
 
 void MainWindow::beginRegionSelection()
@@ -1373,34 +1415,35 @@ void MainWindow::beginRegionSelection()
     if (!regionSelector_) {
         return;
     }
-    statusBar()->showMessage(QStringLiteral("在屏幕上拖动鼠标框选采集区域，按 Esc 取消"), 0);
     regionSelector_->begin();
-}
-
-void MainWindow::onRegionRadioToggled(bool checked)
-{
-    if (!checked || running_) {
-        return;
-    }
-    if (regionPhysical_.isEmpty()) {
-        revertToFullscreenOnCancel_ = true;
-        beginRegionSelection();
-    } else {
-        updateRegionLabel();
-        resetMetricsIdle(); // 切换来源会使上一次运行的数值失效
-    }
 }
 
 void MainWindow::onRegionSelected(const QRect& localLogicalRect)
 {
-    revertToFullscreenOnCancel_ = false;
-
     const QRect physical = toPhysicalRegion(localLogicalRect).intersected(physicalFull_);
     if (physical.width() < kMinRegionSize || physical.height() < kMinRegionSize) {
         qWarning().noquote() << "Selected region is too small:" << localLogicalRect << "physical=" << physical;
         statusBar()->showMessage(QStringLiteral("所选区域过小，已取消"), 3000);
+        // 过小按取消处理：恢复原模式，并在之前正在预览时恢复预览。
+        const bool resumePreview = resumePreviewAfterRegionSelection_;
+        resumePreviewAfterRegionSelection_ = false;
+        if (revertToFullscreenOnCancel_) {
+            QSignalBlocker blocker(fullScreenRadio_);
+            fullScreenRadio_->setChecked(true);
+        } else {
+            QSignalBlocker blocker(regionRadio_);
+            regionRadio_->setChecked(true);
+        }
+        revertToFullscreenOnCancel_ = false;
+        updateRegionLabel();
+        if (resumePreview) {
+            startPreview();
+        }
         return;
     }
+
+    revertToFullscreenOnCancel_ = false;
+    resumePreviewAfterRegionSelection_ = false;
 
     regionPhysical_ = physical;
     {
@@ -1428,14 +1471,26 @@ void MainWindow::onRegionSelected(const QRect& localLogicalRect)
 
 void MainWindow::onRegionSelectionCanceled()
 {
-    revertToFullscreenOnCancel_ = false;
+    const bool resumePreview = resumePreviewAfterRegionSelection_;
+    resumePreviewAfterRegionSelection_ = false;
     statusBar()->showMessage(QStringLiteral("已取消区域选择"), 2500);
     qInfo() << "Region selection canceled";
-    if (regionPhysical_.isEmpty()) {
+
+    // 恢复点击「选定区域」前的模式（全屏或原有区域）与该区域信息。
+    if (revertToFullscreenOnCancel_) {
         QSignalBlocker blocker(fullScreenRadio_);
         fullScreenRadio_->setChecked(true);
+    } else {
+        QSignalBlocker blocker(regionRadio_);
+        regionRadio_->setChecked(true);
     }
+    revertToFullscreenOnCancel_ = false;
     updateRegionLabel();
+
+    if (resumePreview) {
+        startPreview();
+        statusBar()->showMessage(QStringLiteral("已取消区域选择，已恢复预览"), 2500);
+    }
 }
 
 QString MainWindow::defaultRecordingPath() const
@@ -1821,6 +1876,7 @@ void MainWindow::updateRecordingUi()
         micSwitch_->setEnabled(!recording);
     }
     updateOutputTargetsEnabled();
+    updateRegionControlsEnabled();
 }
 
 void MainWindow::updateRecordingStatus()

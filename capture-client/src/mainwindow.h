@@ -86,10 +86,9 @@ private slots:
     void togglePreview();
     void startPreview();
     void stopPreview();
-    void onSelectRegionRequested();
+    void onRegionRadioClicked();
     void onRegionSelected(const QRect& localLogicalRect);
     void onRegionSelectionCanceled();
-    void onRegionRadioToggled(bool checked);
     void onBrowseRecordPath();
     void toggleRecording();
     void pullPreviewFrame();
@@ -125,6 +124,7 @@ private:
 
     // --- 重构后的 UI 辅助方法 ---------------------------------------------
     void updatePreviewMeta();
+    void updateRegionControlsEnabled();
     void updateOutputTargetsEnabled();
     void updateMicUi();
     void updateRtmpResolved();
@@ -188,7 +188,6 @@ private:
     // 采集控件（画面卡）。
     QRadioButton* fullScreenRadio_ = nullptr;
     QRadioButton* regionRadio_ = nullptr;
-    QPushButton* selectRegionButton_ = nullptr;
     ui::ElidedLabel* regionLabel_ = nullptr;
     ui::FluentComboBox* fpsCombo_ = nullptr;
 
@@ -238,6 +237,8 @@ private:
     QRect regionPhysical_; // 选定区域（物理像素）；未选择前为空
     bool running_ = false;
     bool revertToFullscreenOnCancel_ = false;
+    bool regionWasSelectedBeforeClick_ = false; // 点击「选定区域」前是否已处于区域模式
+    bool resumePreviewAfterRegionSelection_ = false; // 打开选区前预览是否在运行
 
     // 指标采样状态（1 Hz，复用现有的 200 ms 状态定时器）。
     ui::MetricsTracker metrics_;
