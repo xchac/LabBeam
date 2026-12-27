@@ -11,12 +11,13 @@
 
 ### 方式一：双击独立包（推荐先验证）
 
-本地打包产物位于 `dist/LabBeamCapture-0.4.1-stage1d/`，压缩包为 `dist/LabBeamCapture-0.4.1-stage1d.zip`（99,872,555 字节，SHA-256 `79A325A3BECB4DB2D752D00D7C0632EF58E44F6EE21CB2A9364088D5B5A4FF15`）。`dist/` 仅保留在本地，未同步到仓库；从仓库克隆后请先按方式三在本地打包。
+本地打包产物位于 `dist/LabBeamCapture-0.4.2-stage1d/`，压缩包为 `dist/LabBeamCapture-0.4.2-stage1d.zip`（99,873,535 字节，SHA-256 `9D346DC1187040C326F14FB778F4423E35DC09CB851430BDD95451FD05609391`）。`dist/` 仅保留在本地，未同步到仓库；从仓库克隆后请先按方式三在本地打包。
 
 - **只做本地 FLV 录制（含麦克风）**：双击 `启动LabBeam.cmd`（或 `LabBeamCapture.exe`；兼容旧名 `启动采集预览.cmd`）。
 - **做 RTMP 推流**：双击 `启动全套.cmd` — 先启动包内 MediaMTX（弹出一个日志窗口），约 2 秒后再启动 LabBeam；也可分别双击 `启动MediaMTX.cmd` 和 `启动LabBeam.cmd`。
 - 界面：顶部为**自绘无边框标题栏**，背景与页面统一；最左是软件图标 + `LabBeam` + “采集工作台” + 阶段徽标，右侧是 LIVE/IDLE、录制/推流状态、「停止输出」以及最小化/最大化(还原)/关闭按钮；可拖动、双击最大化/还原、窗口边缘缩放，保留系统圆角/描边与任务栏图标。下面是页面标签「采集 / 性能 / 输出 / 日志 / 关于」；底部状态栏；错误走内联 InfoBar；默认 1320×900、最小 1120×760。
 - **采集页**：固定 4 张核心指标卡（实测帧率、输出码率、抓屏耗时、丢帧；主页面无自定义入口）；左侧实时预览；右侧画面 / 输出 / 控制。
+  - **预览中更换采集范围**：点击「选定区域」会先暂停预览并打开框选，选完自动按新区域恢复预览；Esc/取消恢复原模式和预览。点击「主屏全屏」立即切回全屏并继续预览。原「框选区域…」按钮已移除，「选定区域」既是模式也是唯一入口，已激活时再次点击可重新框选。录制/推流进行中仍禁用范围切换，停止输出后可改。
 - **性能页**：左侧列出**全部 12 项指标**（11 项真实 + 队列深度“后续”占位）；每行有拖拽手柄（⋮⋮），选中行可用「上移 / 下移 / 置顶 / 恢复默认」，也支持 `Alt+↑ / Alt+↓ / Alt+Home`；顺序写入 `ui.ini`（`ui/performanceOrder`）重启保留；顶部标签下划线与左侧选中高亮均有滑动动画；右侧为 60s 大图、概览/详情、窗口统计与口径说明。
 - **输出页**：真实本地 FLV / RTMP 输出会话历史（`output-history.json`，最多 80 条），摘要、筛选、进行中实时刷新、打开文件/文件夹、复制路径/地址；重启后仍显示；不删除任何输出文件。
 - **日志页**：读取真实 `capture.log`，加载最近 400 行后约 400ms 尾随；级别筛选、搜索、自动跟随、重新加载、打开日志文件/文件夹、清空视图（只清显示）。
@@ -43,11 +44,12 @@ C:\Users\<用户名>\AppData\LocalLow\LabBeam\LabBeamCapture\recordings\labbeam-
 > 3. 本机计划任务 `GamePlusPlus` 会在登录时启动 GamePP，若不禁用它，下次登录后问题会重现。禁用需要管理员权限：`Disable-ScheduledTask -TaskName GamePlusPlus`（或在“任务计划程序”中禁用，或在游戏加加设置中关闭开机自启/游戏内覆盖）。
 > 若崩溃后任务管理器/Qt Creator 里残留无窗口的 `LabBeamCapture.exe` 记录，重启 Qt Creator 即可清除；不影响再次运行。
 
-本机 Kit `Desktop Qt 6.11.1 MinGW 64-bit`、Release 配置。1D 新增了 `src/ui/` 页面组件与 `src/logtail.*`、`src/outputhistory.*`；**0.4.1 又把系统标题栏替换为自绘无边框标题栏**（新增 `src/ui/apptitlebar.*`，CMake 增加 `dwmapi` 链接）。下次构建通常会重新配置，然后点运行（Ctrl+R）。如未自动重新配置，点“构建 → 运行 CMake / Reconfigure”。
+本机 Kit `Desktop Qt 6.11.1 MinGW 64-bit`、Release 配置。1D 新增了 `src/ui/` 页面组件与 `src/logtail.*`、`src/outputhistory.*`；**0.4.1 又把系统标题栏替换为自绘无边框标题栏**（新增 `src/ui/apptitlebar.*`，CMake 增加 `dwmapi` 链接）；**0.4.2 支持预览中直接更换采集范围并移除重复的「框选区域…」按钮**（`mainwindow.h/.cpp`，采集/推流管线未改；行为见上方采集页说明）。下次构建通常会重新配置，然后点运行（Ctrl+R）。如未自动重新配置，点“构建 → 运行 CMake / Reconfigure”。
 
 - **用 Release**（1A 实测 Debug 全屏约 12.7 fps，Release 约 29 fps）。
-- Lead 用命令行 Ninja 与**干净 PATH 的 MinGW Makefiles**（与 Qt Creator 同生成器）验证了 1D 构建与 CTest 3/3；**0.4.1 标题栏改动后，Ninja 与干净环境构建、CTest 3/3 均已再次通过**；**未在前台 Qt Creator 界面重建 1D/0.4.1**。
+- Lead 用命令行 Ninja 与**干净 PATH 的 MinGW Makefiles**（与 Qt Creator 同生成器）验证了 1D 构建与 CTest 3/3；**0.4.1 标题栏改动后，Ninja 与干净环境构建、CTest 3/3 均已再次通过**；**0.4.2 区域切换改动后，Ninja Release 构建与 CTest 3/3 通过**；**未在前台 Qt Creator 界面重建 1D/0.4.1/0.4.2**。
 - 0.4.1 标题栏已用真实鼠标验证：标题栏拖动、右边缘缩放、双击最大化/还原、自绘最小化/最大化/还原/关闭按钮；窗口按钮点击与拖动/缩放互不冲突。无边框窗口使用 `WS_THICKFRAME` + `WM_NCCALCSIZE` 保持整窗客户区，`WM_NCHITTEST` 处理边框缩放/标题栏命中，原生行为由系统与 DWM 提供；Aero Snap / Win+↑ 未单独测试。截图见本地 `docs/acceptance/phase-1d-titlebar.png`（仅本地，未同步仓库）。
+- 0.4.2 区域切换已在真实应用窗口上验证（定向窗口消息，未占用当前键鼠）：预览中打开选区时预览暂停为 IDLE，取消后恢复原区域与 LIVE；选择新区域后约 701×401 @ (260,220) 并恢复 LIVE；切到全屏 2560×1440 并继续 LIVE；全屏下框选取消恢复全屏 + LIVE。标题栏/区域切换与最新空态全窗截图见本地 `docs/acceptance/`（`phase-1d-titlebar.png`、`phase-1d-region-*.png`、`phase-1d-042-ui.png`，仅本地，未同步仓库）。
 - FFmpeg 查找顺序：`FFMPEG_ROOT` → PATH 上 ffmpeg → Gyan WinGet 包目录；构建后复制完整 FFmpeg DLL 到 exe 旁，避免 Qt 自带缺 libx264 的 avcodec。
 - 本机配置在 `capture-client/.qtcreator/CMakeLists.txt.user`（git 忽略，仅本地）。
 
@@ -57,7 +59,7 @@ C:\Users\<用户名>\AppData\LocalLow\LabBeam\LabBeamCapture\recordings\labbeam-
 pwsh -File scripts/build-capture.ps1 -Test    # Release、Ninja + CTest 3/3
 pwsh -File scripts/run-mediamtx.ps1           # 本机 MediaMTX（注意：脚本会让调用终端等到 MediaMTX 停止；自动化可用包内 exe 或直接启动）
 pwsh -File scripts/run-mediamtx.ps1 -Stop
-pwsh -File scripts/package-capture.ps1        # dist/LabBeamCapture-0.4.1-stage1d + zip
+pwsh -File scripts/package-capture.ps1        # dist/LabBeamCapture-0.4.2-stage1d + zip
 
 # 无窗口 headless（不抢焦点）：
 capture-client\build\LabBeamCapture.exe --headless --record F:\tmp\av.flv --duration 10 --region 0,0,1000,700 --fps 30
@@ -197,4 +199,4 @@ LabBeam/
 - 1D 未实现：1C 后端的自动重连/推流中途恢复、HLS/WHEP 观看验收、延迟测量；不要把这些说成已完成。
 - 本轮测试数据与历史已清理（`recordings/` 测试 FLV、`output-history.json`、`ui.ini` 删除；`capture.log` 保留）；首次启动为默认排序、空输出历史。
 - 桌面操作能力只用于自测；本轮使用 `--no-activate`/PostMessage/PrintWindow 与受控自绘源，未长期占用键鼠；Cua Driver 仍是保留选项，不接 MCP，不是运行依赖。
-- 旧包 `0.4.0-stage1d`、`0.3.0-stage1c`、`0.2.0-stage1b`、`0.1.0-stage1a` 保留为历史；当前请用 `LabBeamCapture-0.4.1-stage1d`。`0.4.1` 相对 `0.4.0` 的改动仅是把系统标题栏替换为同色自绘无边框标题栏、补齐自绘窗口按钮以及 `dwmapi` 链接/窗口命中处理；采集/录制/推流逻辑未改。
+- 旧包 `0.4.1-stage1d`、`0.4.0-stage1d`、`0.3.0-stage1c`、`0.2.0-stage1b`、`0.1.0-stage1a` 保留为历史；当前请用 `LabBeamCapture-0.4.2-stage1d`。`0.4.2` 相对 `0.4.1` 的改动仅增加预览中更换采集范围（移除重复的「框选区域…」按钮、「选定区域」成为唯一入口、打开选区先暂停预览并在选完/取消后恢复、点「主屏全屏」立即切回并继续预览；录制/推流中仍禁用）；采集/录制/推流逻辑未改。
